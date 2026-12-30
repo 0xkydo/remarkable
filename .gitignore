@@ -11,7 +11,8 @@ screenshots/*.png
 !screenshots/.gitkeep
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
-apps/desktop/resources/engine/
+apps/desktop/resources/engine/*
+!apps/desktop/resources/engine/.gitkeep
 fixtures/generated/
 *.log
 apps/desktop/src-tauri/icons/android/

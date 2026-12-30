@@ -2,15 +2,15 @@
   "name": "remarkable",
   "private": true,
   "version": "0.1.0",
-  "description": "REMARKABLE — a fast local reMarkable paper reader, sender, and sync engine",
+  "description": "REMARKABLE \u2014 a fast local reMarkable paper reader, sender, and sync engine",
   "license": "MIT",
   "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": ">=22.5"
   },
   "scripts": {
-    "build": "pnpm -r --filter './packages/*' run build",
-    "typecheck": "pnpm -r run typecheck",
+    "build": "pnpm --filter @remarkable/protocol build && pnpm --filter @remarkable/convert build && pnpm --filter @remarkable/engine build && pnpm --filter @remarkable/cli build && pnpm --filter @remarkable/app build",
+    "typecheck": "pnpm --filter @remarkable/protocol typecheck && pnpm --filter @remarkable/convert typecheck && pnpm --filter @remarkable/engine typecheck && pnpm --filter @remarkable/cli typecheck && pnpm --filter @remarkable/app typecheck && pnpm --filter @remarkable/desktop typecheck",
     "test": "pnpm -r run test",
     "test:engine": "pnpm --filter @remarkable/engine test",
     "dev": "pnpm --filter @remarkable/app dev",
