@@ -1,0 +1,71 @@
+# The documented fresh-clone path, on macOS. Everything here must pass without a
+# reMarkable account, a paired tablet or a browser download: the fixture cloud and
+# the trivial converter keep the unit suites deterministic. Browser-backed suites
+# (converter corpus, engine integration, CLI skill integration, smokes) are local.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: build, typecheck, unit tests (macOS)
+    runs-on: macos-14
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.31.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Rust toolchain
+        # macOS runners usually ship Rust; this keeps the job honest if one does not
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          cargo --version
+
+      - name: Build
+        run: pnpm build
+
+      - name: Typecheck (TypeScript + cargo check)
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: CLI smoke (fixture mode, no browser)
+        run: |
+          home="$(mktemp -d)"
+          node packages/cli/dist/main.js fixture seed --demo --json --home "$home" >/dev/null
+          node packages/cli/dist/main.js list --json --home "$home" | node -e '
+            let raw = "";
+            process.stdin.on("data", (chunk) => (raw += chunk));
+            process.stdin.on("end", () => {
+              const body = JSON.parse(raw);
+              if (body.schemaVersion !== 1 || !body.ok) throw new Error("unexpected envelope");
+              if (body.library.items.length === 0) throw new Error("no items");
+              process.stdout.write(`cli smoke: ${body.library.items.length} items, schemaVersion ${body.schemaVersion}\n`);
+            });
+          '
