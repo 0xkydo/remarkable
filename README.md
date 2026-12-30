@@ -79,7 +79,7 @@ node packages/cli/dist/main.js fixture seed --demo --home /tmp/remarkable-demo
 node packages/cli/dist/main.js list --json --home /tmp/remarkable-demo
 ```
 
-CI runs exactly that path on macOS (`.github/workflows/ci.yml`): install with a frozen lockfile, build,
+CI runs exactly that path on a macOS runner (`.github/workflows/ci.yml`): install with a frozen lockfile, build,
 typecheck (including `cargo check`), unit tests. The browser, corpus and fake-cloud-over-HTTP suites need
 Chromium, so they stay local: `pnpm --filter @remarkable/convert test:corpus`,
 `pnpm --filter @remarkable/engine test:integration`, `pnpm --filter @remarkable/cli test:integration`, plus

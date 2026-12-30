@@ -20,7 +20,7 @@ concurrency:
 jobs:
   macos:
     name: build, typecheck, unit tests (macOS)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
