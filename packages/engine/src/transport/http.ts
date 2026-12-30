@@ -140,3 +140,33 @@ export class HttpTransport implements CloudTransport {
     return Array.isArray(parsed.missingFiles) ? (parsed.missingFiles.filter((value): value is string => typeof value === "string")) : [];
   }
 }
+
+/**
+ * HTTP mode without a token: reading the library should still be able to say
+ * "pair first" instead of failing to construct an engine, and every network call
+ * raises AUTH_REQUIRED with the fix in the message.
+ */
+export class MissingAuthTransport implements CloudTransport {
+  readonly kind = "http" as const;
+  readonly stats = emptyStats();
+
+  async readRoot(): Promise<RootPointer> {
+    throw this.#error();
+  }
+
+  async readBlob(): Promise<Uint8Array> {
+    throw this.#error();
+  }
+
+  async writeBlob(): Promise<void> {
+    throw this.#error();
+  }
+
+  async commitRoot(): Promise<RootPointer> {
+    throw this.#error();
+  }
+
+  #error(): ProtocolError {
+    return new ProtocolError("AUTH_REQUIRED", "no device token configured: run `remarkable auth login --code <code>` or set REMARKABLE_DEVICE_TOKEN");
+  }
+}

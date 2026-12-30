@@ -28,7 +28,8 @@ behind the same interface.
 ```bash
 corepack enable && pnpm install
 pnpm build
-pnpm exec playwright install chromium   # once, for HTML -> PDF (installs Chromium into the Playwright cache)
+# HTML -> PDF needs a browser: the app downloads its own on first use,
+# and development can reuse one with `pnpm exec playwright install chromium-headless-shell`
 
 # 1. a demo library in a scratch data dir (3 folders, 5 papers with real PDFs)
 node packages/cli/dist/main.js fixture seed --demo --home /tmp/remarkable-demo
@@ -71,8 +72,8 @@ and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](docs/benchm
   → tablet-sync-observed → device-verified` with a durable journal at every step.
 - **Reliability primitives:** tolerant index/metadata parsing, canonical schema-4 serialisation, hash
   verification, generation-CAS root commit with read-back/rebase, idempotent replay without a new UUID.
-- **CLI:** `status`, `list`, `send`, `open`, `sync`, `ops`, `verify`, `auth`, `device`, `fixture`, `bench`,
-  `serve` with stable JSON envelopes and distinct exit codes (pending is not success).
+- **CLI:** `status`, `list`, `send`, `convert`, `open`, `sync`, `ops`, `verify`, `auth`, `browser`, `device`,
+  `fixture`, `bench`, `serve` with stable JSON envelopes and distinct exit codes (pending is not success).
 - **macOS shell:** Tauri 2 + system WebView, spawns the engine on a free loopback port, no daemon.
 
 ## What is *not* proven yet
@@ -87,7 +88,8 @@ and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](docs/benchm
   by expected hash.
 - Conversion needs a Chromium build from the user's Playwright cache (`pnpm exec playwright install
   chromium`); the desktop bundle ships the JS packages, not the browser. See [docs/setup.md](docs/setup.md).
-- Keychain storage is an interface plus a documented implementation, not wired into the shell yet.
+- The device token lives in the macOS Keychain (interface + implementation, env override for CI); it has
+  not been exercised against a real reMarkable account yet.
 
 ## Repository map
 

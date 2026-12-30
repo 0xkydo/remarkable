@@ -6,10 +6,11 @@ import { Store, type OpRow } from "./store.js";
 import { Catalog, type LibrarySnapshot, type ReconcileOutcome } from "./catalog.js";
 import { SendService, type SendInput } from "./send.js";
 import { FixtureCloud } from "./transport/fixture.js";
-import { HttpTransport } from "./transport/http.js";
+import { HttpTransport, MissingAuthTransport } from "./transport/http.js";
 import { DeviceUserTokenProvider } from "./transport/auth.js";
 import type { CloudTransport, TransportStats } from "./transport/types.js";
 import type { PreviewView } from "./send.js";
+import { BrowserManager, type BrowserStatus } from "./browser.js";
 import { TrivialHtmlConverter } from "./converter/trivial-html.js";
 import { PlaywrightHtmlConverter } from "./converter/playwright.js";
 import { seedDemoLibrary } from "./seed.js";
@@ -36,6 +37,7 @@ export interface EngineStatus {
   device: { observable: boolean; id: string | null; name: string | null; lastEventAt: number | null; lastEvent: string | null };
   ops: { total: number; pending: number; errors: number; cloudVisible: number; deviceVerified: number };
   conversion: ConversionStats;
+  browser: BrowserStatus;
   transport: TransportStats;
   tunables: EngineConfig["tunables"];
 }
@@ -70,6 +72,7 @@ export interface OpView {
 export interface EngineOptions extends ConfigOverrides {
   transport?: CloudTransport;
   converter?: HtmlConverter;
+  browser?: BrowserManager;
   now?: () => number;
 }
 
@@ -77,6 +80,7 @@ const VERSION = "0.1.0";
 
 export class Engine {
   readonly config: EngineConfig;
+  readonly browser: BrowserManager;
   readonly store: Store;
   readonly blobs: BlobStore;
   readonly transport: CloudTransport;
@@ -93,6 +97,8 @@ export class Engine {
     this.#now = options.now ?? (() => Date.now());
     this.startedAt = this.#now();
     this.store = new Store(join(this.config.home, "state", "remarkable.db"));
+    this.browser = options.browser ?? new BrowserManager({ directory: this.config.browserDir, systemFallback: this.config.browserSystemFallback });
+    this.browser.applyEnvironment();
     this.blobs = new BlobStore(join(this.config.home, "blobs"), this.store);
     this.transport = options.transport ?? this.#createTransport();
     this.catalog = new Catalog({
@@ -121,10 +127,9 @@ export class Engine {
   #createTransport(): CloudTransport {
     if (this.config.mode === "http") {
       const http = this.config.http;
-      if (http === undefined) throw new EngineError("AUTH_REQUIRED", "http mode needs a device token; run `remarkable auth login`");
-      if (http.deviceToken === undefined || http.deviceToken === "") {
-        throw new EngineError("AUTH_REQUIRED", "no device token configured (set REMARKABLE_DEVICE_TOKEN or pair with `remarkable auth login`)");
-      }
+      // an unpaired app still opens: status, library and auth all explain what is
+      // missing, and the first network call raises AUTH_REQUIRED
+      if (http === undefined || http.deviceToken === undefined || http.deviceToken === "") return new MissingAuthTransport();
       const tokens = new DeviceUserTokenProvider({
         authHost: http.hosts.auth,
         deviceToken: http.deviceToken,
@@ -158,7 +163,21 @@ export class Engine {
       concurrency: this.config.tunables.conversionConcurrency,
       defaultPage: this.config.tunables.conversionDefaultPage,
       timeoutMs: this.config.tunables.conversionTimeoutMs,
+      prepareBrowser: () => this.browser.applyEnvironment(),
     });
+  }
+
+  browserStatus(): BrowserStatus {
+    return this.browser.status();
+  }
+
+  /** Starts the one-time Chromium download and returns at once; poll browserStatus() for progress. */
+  startBrowserInstall(): BrowserStatus {
+    return this.browser.startInstall();
+  }
+
+  installBrowser(): Promise<BrowserStatus> {
+    return this.browser.install();
   }
 
   conversationStats(): ConversionStats {
@@ -210,6 +229,7 @@ export class Engine {
         deviceVerified: ops.filter((op) => op.state === "device-verified").length,
       },
       conversion: this.conversationStats(),
+      browser: this.browser.status(),
       transport: { ...this.transport.stats },
       tunables: this.config.tunables,
     };
@@ -393,6 +413,7 @@ export class Engine {
   async closeAsync(): Promise<void> {
     await this.transport.close?.();
     await this.converter.close?.();
+    this.browser.close();
     this.store.close();
   }
 }

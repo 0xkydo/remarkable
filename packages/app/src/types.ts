@@ -20,6 +20,19 @@ export interface SyncEvidence {
   source: string;
 }
 
+export interface BrowserStatus {
+  phase: "ready" | "missing" | "installing" | "failed";
+  installed: boolean;
+  source: "app" | "system" | "none";
+  channel: string;
+  directory: string;
+  executablePath: string | null;
+  bytesOnDisk: number;
+  progress: { bytes: number; approximateBytes: number; fraction: number | null } | null;
+  attempts: number;
+  error: { code: string; message: string; retryable: boolean } | null;
+}
+
 export interface ConversionWarning {
   code: string;
   severity: "info" | "warn" | "error" | string;

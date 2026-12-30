@@ -79,12 +79,15 @@ export interface HttpConfig {
 
 export interface EngineConfig {
   home: string;
+  /** app-owned Playwright browser cache; Chromium is downloaded here on first HTML use */
+  browserDir: string;
+  /** use an existing Playwright cache when the app has none (dev convenience; see BrowserManager) */
+  browserSystemFallback: boolean;
   mode: "fixture" | "http";
   accountId: string;
   fixture?: FixtureConfig;
   http?: HttpConfig;
   tunables: Tunables;
-  /** where converted HTML PDFs are kept for inspection */
 }
 
 export interface ConfigOverrides {
@@ -96,6 +99,8 @@ export interface ConfigOverrides {
   fixtureDeviceSyncDelayMs?: number;
   deviceToken?: string;
   deviceId?: string;
+  browserDir?: string;
+  browserSystemFallback?: boolean;
   syncHost?: string;
   authHost?: string;
   discoveryHost?: string;
@@ -151,6 +156,8 @@ export function resolveConfig(overrides: ConfigOverrides = {}): EngineConfig {
 
   return {
     home,
+    browserDir: overrides.browserDir ?? env["REMARKABLE_BROWSER_DIR"] ?? join(home, "browsers"),
+    browserSystemFallback: overrides.browserSystemFallback ?? env["REMARKABLE_BROWSER_SYSTEM_FALLBACK"] !== "0",
     mode,
     accountId,
     tunables,

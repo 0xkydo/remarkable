@@ -12,7 +12,10 @@ const relative = (at: number | null): string => {
 };
 
 export function StatusBar({ status, ops, onRetry, refreshInFlight }: { status: Status | null; ops: OpView[]; onRetry: (opId: string) => void; refreshInFlight: boolean }): JSX.Element {
-  const pending = ops.filter((op) => op.state !== "device-verified" && op.state !== "error");
+  // only what is still moving: a tablet-synced document is not "in flight", and
+  // the status bar must not contradict the row next to it
+  const active = new Set(["local", "uploading", "uploaded", "publishing", "published"]);
+  const pending = ops.filter((op) => active.has(op.state));
   return (
     <footer className="status-bar">
       <div className="status-left">
@@ -27,7 +30,11 @@ export function StatusBar({ status, ops, onRetry, refreshInFlight }: { status: S
         {status !== null && (status.conversion.running > 0 || status.conversion.queued > 0) ? (
           <span className="status-quiet">converting {status.conversion.running}{status.conversion.queued > 0 ? ` +${status.conversion.queued} queued` : ""}</span>
         ) : null}
-        {pending.length > 0 ? <span className="status-quiet">{pending.length} upload{pending.length === 1 ? "" : "s"} in flight</span> : null}
+        {pending.length > 0 ? (
+          <span className="status-quiet">{pending.length} upload{pending.length === 1 ? "" : "s"} in flight</span>
+        ) : (
+          <span className="status-quiet">{ops.length > 0 ? "nothing uploading" : ""}</span>
+        )}
         {ops.filter((op) => op.state === "error").slice(0, 2).map((op) => (
           <button key={op.opId} type="button" className="status-retry" onClick={() => onRetry(op.opId)} title={op.error?.message ?? ""}>
             retry {op.title}

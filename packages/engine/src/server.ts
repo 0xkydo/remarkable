@@ -95,6 +95,20 @@ export function createEngineServer(options: ServerOptions): Promise<RunningServe
         json(response, 200, { ok: true, status: engine.status() });
         return;
       }
+      if (request.method === "GET" && path === "/api/browser") {
+        json(response, 200, { ok: true, browser: engine.browserStatus() });
+        return;
+      }
+      if (request.method === "POST" && path === "/api/browser/install") {
+        const body = await readJson<{ wait?: boolean }>(request);
+        if (body.wait === true) {
+          const browser = await engine.installBrowser();
+          json(response, 200, { ok: browser.installed, browser });
+          return;
+        }
+        json(response, 202, { ok: true, browser: engine.startBrowserInstall() });
+        return;
+      }
       if (request.method === "GET" && path === "/api/library") {
         const includeHidden = url.searchParams.get("include_hidden") === "1";
         json(response, 200, { ok: true, library: engine.library({ includeHidden }) });

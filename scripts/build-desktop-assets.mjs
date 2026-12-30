@@ -37,5 +37,6 @@ await build({
 });
 
 execFileSync(process.execPath, [join(root, "scripts/bundle-engine-deps.mjs")], { stdio: "inherit" });
+execFileSync(process.execPath, [join(root, "scripts/fetch-node.mjs")], { stdio: "inherit" });
 execFileSync(join(root, "node_modules/.bin/vite"), ["build"], { cwd: join(root, "packages/app"), stdio: "inherit", env: process.env });
 process.stdout.write(`engine bundle and web bundle written\n`);

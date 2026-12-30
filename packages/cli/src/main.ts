@@ -21,7 +21,7 @@ import {
   isPagePreset,
   type PagePreset,
 } from "@remarkable/engine";
-import { registerDevice } from "@remarkable/engine";
+import { registerDevice, forgetCredentials, loadCredentials, persistCredentials, resolveSecretStore } from "@remarkable/engine";
 import { flagBool, flagNumber, flagString, parseArgs, type ParsedArgs } from "./args.js";
 import { formatList, formatOpsTable, relativeTime } from "./format.js";
 
@@ -47,8 +47,11 @@ Usage:
   remarkable sync [--json] [--force] [--verify] [--wait <ms>]
   remarkable ops [--json] [--limit <n>]
   remarkable verify <opId> [--json]
+  remarkable browser status [--json]
+  remarkable browser install [--json] [--timeout <ms>]
   remarkable auth status [--json]
-  remarkable auth login --code <8 chars> [--json] [--print-token]
+  remarkable auth login --code <8 chars> [--json] [--print-token] [--no-store]
+  remarkable auth forget [--json]
   remarkable device status|sync|open <name|id> [--json]     (fixture transport only)
   remarkable fixture seed [--demo | --items <n> --folders <n>] [--json]
   remarkable bench [--items <n>] [--runs <n>] [--json]
@@ -97,8 +100,26 @@ function emit(args: ParsedArgs, payload: Record<string, unknown>, human: string)
   }
 }
 
+/**
+ * Credentials come from the Keychain unless REMARKABLE_DEVICE_TOKEN overrides it,
+ * so a paired app never needs the token in a shell profile. Resolved before the
+ * engine exists because the transport needs the token to be built.
+ */
+async function credentialOverrides(args: ParsedArgs): Promise<Partial<EngineOptions>> {
+  // fixture mode needs no credentials, and reading the keychain costs a subprocess:
+  // a PDF-only local command must not pay for it
+  const mode = flagString(args, "mode") ?? (process.env["REMARKABLE_MODE"] === "http" ? "http" : "fixture");
+  if (mode !== "http") return {};
+  if (process.env["REMARKABLE_DEVICE_TOKEN"] !== undefined && process.env["REMARKABLE_DEVICE_ID"] !== undefined) return {};
+  const resolved = await loadCredentials(resolveSecretStore());
+  return {
+    ...(resolved.deviceToken === null ? {} : { deviceToken: resolved.deviceToken }),
+    ...(resolved.deviceId === null ? {} : { deviceId: resolved.deviceId }),
+  };
+}
+
 async function withEngine<T>(args: ParsedArgs, fn: (engine: Engine) => Promise<T>, overrides: Partial<EngineOptions> = {}): Promise<T> {
-  const engine = createEngine(engineOptions(args, overrides));
+  const engine = createEngine(engineOptions(args, { ...(await credentialOverrides(args)), ...overrides }));
   try {
     await engine.initialise();
     return await fn(engine);
@@ -123,6 +144,7 @@ async function commandStatus(args: ParsedArgs): Promise<void> {
         `library     ${status.catalog.visible} visible · ${status.catalog.items} cached · generation ${status.catalog.generation}${status.catalog.stale ? " · STALE" : ""}`,
         `synced      ${relativeTime(status.catalog.syncedAt)} (last reconcile made ${status.catalog.requestCount} request${status.catalog.requestCount === 1 ? "" : "s"})`,
         `device      ${status.device.observable ? `${status.device.name ?? status.device.id} · last event ${relativeTime(status.device.lastEventAt)}` : "not observable from this transport"}`,
+        `browser     ${status.browser.installed ? `${status.browser.source} (${status.browser.channel})` : status.browser.phase === "installing" ? "downloading" : "not installed — HTML conversion will offer a one-time download"}`,
         `uploads     ${status.ops.pending} pending · ${status.ops.cloudVisible} cloud-visible · ${status.ops.deviceVerified} device-verified · ${status.ops.errors} error`,
         `cache       ${status.home}`,
         status.catalog.lastError === null ? "" : `last error  ${status.catalog.lastError}`,
@@ -380,31 +402,98 @@ async function commandVerify(args: ParsedArgs): Promise<void> {
   });
 }
 
+async function commandBrowser(args: ParsedArgs): Promise<void> {
+  const sub = args.positional[0] ?? "status";
+  await withEngine(args, async (engine) => {
+    if (sub === "install") {
+      if (!wantsJson(args)) process.stderr.write("downloading chromium-headless-shell (one time, about 130 MB)…\n");
+      const timeout = flagNumber(args, "timeout") ?? 15 * 60_000;
+      const startedAt = Date.now();
+      const timer = setInterval(() => {
+        if (wantsJson(args)) return;
+        const megabytes = Math.round(engine.browserStatus().bytesOnDisk / (1024 * 1024));
+        const seconds = Math.round((Date.now() - startedAt) / 1000);
+        process.stderr.write(`\r${String(seconds).padStart(3)}s · ${megabytes} MB on disk   `);
+      }, 1000);
+      let browser;
+      try {
+        browser = await Promise.race([
+          engine.installBrowser(),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new EngineError("BROWSER_INSTALL_FAILED", "the browser download did not finish in time", { retryable: true })), timeout).unref()),
+        ]);
+      } finally {
+        clearInterval(timer);
+        if (!wantsJson(args)) process.stderr.write("\n");
+      }
+      emit(
+        args,
+        { ok: browser.installed, code: browser.installed ? "OK" : "BROWSER_INSTALL_FAILED", browser },
+        browser.installed
+          ? `chromium ready  ${browser.executablePath}\n${Math.round(browser.bytesOnDisk / (1024 * 1024))} MB in ${browser.directory}`
+          : `browser download failed: ${browser.error?.message ?? "unknown error"}`,
+      );
+      if (!browser.installed) process.exitCode = EXIT_ERROR;
+      return;
+    }
+    if (sub !== "status") throw new CliExit(EXIT_USAGE);
+    const browser = engine.browserStatus();
+    emit(
+      args,
+      { ok: true, code: "OK", browser },
+      [
+        `state       ${browser.phase}${browser.installed ? "" : " — HTML conversion will ask for a one-time download"}`,
+        `browser     ${browser.channel}${browser.installed ? ` · ${browser.executablePath}` : ""}`,
+        `directory   ${browser.directory}${browser.bytesOnDisk > 0 ? ` · ${Math.round(browser.bytesOnDisk / (1024 * 1024))} MB on disk` : " (empty)"}`,
+        browser.error === null ? "" : `last error  ${browser.error.message}`,
+        browser.installed ? "" : "install     remarkable browser install",
+      ]
+        .filter((line) => line !== "")
+        .join("\n"),
+    );
+  });
+}
+
 async function commandAuth(args: ParsedArgs): Promise<void> {
   const sub = args.positional[0] ?? "status";
+  const store = resolveSecretStore();
   if (sub === "status") {
+    const credentials = await loadCredentials(store);
+    const secrets = await store.probe();
     await withEngine(args, async (engine) => {
       const http = engine.config.http;
-      const configured = http !== undefined && http.deviceToken !== undefined && http.deviceToken !== "";
       const payload = {
         ok: true,
         code: "OK",
         mode: engine.config.mode,
         accountId: engine.config.accountId,
-        deviceTokenConfigured: configured,
+        deviceTokenConfigured: credentials.deviceToken !== null,
+        deviceTokenSource: credentials.source,
+        deviceId: credentials.deviceId,
+        secrets,
         deviceDescription: http?.deviceDescription ?? null,
         hosts: http?.hosts ?? null,
-        note: engine.config.mode === "fixture" ? "fixture mode needs no credentials" : "a device token comes from one-time-code pairing and belongs in the keychain",
+        note:
+          engine.config.mode === "fixture"
+            ? "fixture mode needs no credentials"
+            : "a device token comes from one-time-code pairing and is stored in the macOS Keychain",
       };
+      const secretsLine =
+        secrets.backend === "macos-keychain"
+          ? `keychain      ${secrets.available ? "available" : `unavailable — ${secrets.detail ?? "unknown reason"}`}${secrets.available ? ` · service ${secrets.service}` : ""}`
+          : `secrets       ${secrets.backend} — ${secrets.detail ?? "not persisted"}`;
       emit(
         args,
         payload,
         [
           `mode          ${engine.config.mode}`,
           `account       ${engine.config.accountId}`,
-          `device token  ${engine.config.mode === "fixture" ? "not required (fixture)" : configured ? "configured via env/config" : "missing — run `remarkable auth login --code <code>`"}`,
+          `device token  ${engine.config.mode === "fixture" ? "not required (fixture)" : credentials.deviceToken === null ? "missing — run `remarkable auth login --code <code>`" : `configured via ${credentials.source}`}`,
+          credentials.deviceId === null ? "" : `device id     ${credentials.deviceId}`,
+          secretsLine,
           engine.config.mode === "http" ? `sync host     ${engine.config.http?.hosts.sync}` : "hosts         unused in fixture mode",
-        ].join("\n"),
+        ]
+          .filter((line) => line !== "")
+          .join("\n"),
       );
     });
     return;
@@ -415,25 +504,51 @@ async function commandAuth(args: ParsedArgs): Promise<void> {
     const authHost = process.env["REMARKABLE_AUTH_HOST"] ?? "https://webapp-prod.cloud.remarkable.engineering";
     const deviceId = flagString(args, "device-id") ?? crypto.randomUUID();
     const result = await registerDevice({ authHost, oneTimeCode: code, deviceId, deviceDescription: "desktop-macos" });
+    const storeInKeychain = !flagBool(args, "no-store");
+    let stored = false;
+    let storeError: string | null = null;
+    if (storeInKeychain) {
+      try {
+        await persistCredentials(store, { deviceId: result.deviceId, deviceToken: result.deviceToken });
+        stored = true;
+      } catch (error) {
+        storeError = error instanceof Error ? error.message : String(error);
+      }
+    }
     const payload = {
       ok: true,
       code: "OK",
       deviceId: result.deviceId,
+      stored,
+      secrets: { ...store.describe(), stored },
+      ...(storeError === null ? {} : { storeError }),
       deviceToken: flagBool(args, "print-token") ? result.deviceToken : undefined,
-      keychain: {
-        service: "remarkable",
-        account: result.deviceId,
-        note: "this slice documents the keychain item; the shell writes it. Export REMARKABLE_DEVICE_TOKEN for now.",
-      },
     };
     emit(
       args,
       payload,
       [
         `paired device ${result.deviceId}`,
+        stored
+          ? `stored in ${store.backend}${store.describe().service === "" ? "" : ` · service ${store.describe().service}`} (the token never goes to stdout)`
+          : `not stored${storeError === null ? " (--no-store)" : ` — ${storeError}`}`,
         flagBool(args, "print-token") ? `device token (treat as a credential): ${result.deviceToken}` : "device token withheld; re-run with --print-token to see it once",
-        "keychain item: service=remarkable account=<deviceId> (documented, not written by the CLI in this slice)",
-      ].join("\n"),
+        stored ? "" : "export REMARKABLE_DEVICE_TOKEN for this session if the keychain is unavailable",
+      ]
+        .filter((line) => line !== "")
+        .join("\n"),
+    );
+    if (!stored && storeError !== null) process.exitCode = EXIT_ERROR;
+    return;
+  }
+  if (sub === "forget") {
+    const removed = await forgetCredentials(store);
+    emit(
+      args,
+      { ok: true, code: "OK", removed, secrets: store.describe() },
+      removed.deviceToken || removed.deviceId
+        ? "forgot the stored device credentials; run `remarkable auth login --code <code>` to pair again"
+        : "nothing was stored, so nothing was removed",
     );
     return;
   }
@@ -633,7 +748,7 @@ async function commandBench(args: ParsedArgs): Promise<void> {
 
 async function commandServe(args: ParsedArgs): Promise<void> {
   const port = flagNumber(args, "port") ?? 7767;
-  const engine = createEngine(engineOptions(args));
+  const engine = createEngine(engineOptions(args, await credentialOverrides(args)));
   await engine.initialise();
   const { createEngineServer } = await import("@remarkable/engine/server");
   const running = await createEngineServer({ port, engine });
@@ -682,6 +797,8 @@ async function dispatch(args: ParsedArgs): Promise<void> {
       return commandOps(args);
     case "verify":
       return commandVerify(args);
+    case "browser":
+      return commandBrowser(args);
     case "auth":
       return commandAuth(args);
     case "device":

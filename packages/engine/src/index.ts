@@ -8,6 +8,8 @@ export * from "./send.js";
 export * from "./state.js";
 export * from "./seed.js";
 export * from "./util.js";
+export * from "./browser.js";
+export * from "./secrets.js";
 export * from "./converter/types.js";
 export * from "./converter/trivial-html.js";
 export * from "./transport/types.js";

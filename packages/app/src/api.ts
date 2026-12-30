@@ -1,4 +1,4 @@
-import type { Library, OpView, Preview, Status } from "./types.js";
+import type { BrowserStatus, Library, OpView, Preview, Status } from "./types.js";
 
 declare global {
   interface Window {
@@ -9,6 +9,19 @@ declare global {
 export const engineUrl = (): string =>
   window.__REMARKABLE_ENGINE__?.url ?? (import.meta.env["VITE_ENGINE_URL"] as string | undefined) ?? "http://127.0.0.1:7767";
 
+/** An engine error with its code kept, so the UI can react to BROWSER_MISSING. */
+export class ApiError extends Error {
+  readonly code: string | null;
+  readonly status: number;
+
+  constructor(message: string, code: string | null, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${engineUrl()}${path}`, init);
   const text = await response.text();
@@ -18,9 +31,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new Error(`engine returned non-JSON for ${path}`);
   }
-  const envelope = body as { ok?: boolean; error?: { code?: string; message?: string } };
+  const envelope = body as { ok?: boolean; code?: string; error?: { code?: string; message?: string } };
   if (!response.ok || envelope.ok === false) {
-    throw new Error(envelope.error?.message ?? `engine request failed: ${path} (${response.status})`);
+    throw new ApiError(
+      envelope.error?.message ?? `engine request failed: ${path} (${response.status})`,
+      envelope.error?.code ?? envelope.code ?? null,
+      response.status,
+    );
   }
   return body as T;
 }
@@ -50,6 +67,8 @@ export const api = {
     request<{ preview: Preview; pdfUrl: string }>("/api/convert", jsonPost(body)),
   sendPreview: (previewId: string, folder?: string, title?: string) =>
     request<{ op: OpView }>("/api/send", jsonPost({ previewId, ...(folder === undefined ? {} : { folder }), ...(title === undefined ? {} : { title }) })),
+  browser: () => request<{ browser: BrowserStatus }>("/api/browser"),
+  installBrowser: () => request<{ browser: BrowserStatus }>("/api/browser/install", jsonPost({})),
   previewPdfUrl: (previewId: string) => `${engineUrl()}/api/previews/${encodeURIComponent(previewId)}/pdf`,
   deviceSync: () => request<{ ok: boolean; newEvents: number }>("/api/device/sync", jsonPost({})),
   deviceOpen: (docId: string) => request<{ ok: boolean }>(`/api/device/open/${docId}`, jsonPost({})),

@@ -32,7 +32,16 @@ fn newest_in(dir: &Path) -> Option<PathBuf> {
 /// GUI-launched apps inherit a minimal PATH, so a globally installed Node is not
 /// always reachable by name. Try the explicit override, then the usual install
 /// locations, then the version-manager layouts used on this fleet.
-fn find_node() -> Option<PathBuf> {
+/// The Node the shell spawns. The bundled runtime wins, so a packaged app runs
+/// with a minimal PATH and no user Node install; the rest is a development
+/// convenience for `tauri dev` and for builds made without the bundled runtime.
+fn find_node(app: &tauri::App) -> Option<PathBuf> {
+    if let Ok(resources) = app.path().resource_dir() {
+        let bundled = resources.join("engine").join("node");
+        if bundled.exists() {
+            return Some(bundled);
+        }
+    }
     if let Ok(explicit) = std::env::var("REMARKABLE_NODE") {
         if !explicit.is_empty() {
             let path = PathBuf::from(explicit);
@@ -72,6 +81,7 @@ fn find_node() -> Option<PathBuf> {
             return Some(path);
         }
     }
+    // never fall back to a bare name on a minimal PATH: the caller reports it
     None
 }
 
@@ -108,7 +118,7 @@ fn spawn_engine(app: &tauri::App, port: u16) -> Result<Child, Box<dyn std::error
     std::fs::create_dir_all(&log_dir)?;
     let log_path = log_dir.join("engine.log");
 
-    let node = find_node().unwrap_or_else(|| PathBuf::from("node"));
+    let node = find_node(app).unwrap_or_else(|| PathBuf::from("node"));
     let entry_label = entry.display().to_string();
     let mut command = Command::new(&node);
     command

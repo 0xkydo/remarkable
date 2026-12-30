@@ -67,7 +67,16 @@ const waitFor = async (url, timeoutMs = 30000) => {
 };
 
 await run(process.execPath, [join(root, "packages/cli/dist/main.js"), "fixture", "seed", "--demo", "--home", home]);
-const engine = spawn(process.execPath, [join(root, "packages/cli/dist/main.js"), "serve", "--port", String(enginePort), "--home", home], { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
+const engine = spawn(process.execPath, [join(root, "packages/cli/dist/main.js"), "serve", "--port", String(enginePort), "--home", home], {
+  cwd: root,
+  stdio: ["ignore", "pipe", "inherit"],
+  env: {
+    ...process.env,
+    REMARKABLE_BROWSER_DIR: join(home, "browsers"),
+    // pretend the machine has no Playwright cache, so the first-run state is real
+    REMARKABLE_BROWSER_SYSTEM_FALLBACK: "0",
+  },
+});
 const preview = spawn(join(root, "node_modules/.bin/vite"), ["preview", "--port", String(appPort), "--strictPort", "--host", "127.0.0.1"], { cwd: join(root, "packages/app"), stdio: ["ignore", "pipe", "inherit"] });
 
 let browser;
@@ -83,27 +92,43 @@ try {
   await page.goto(`http://127.0.0.1:${appPort}/`);
   await page.waitForSelector(".list-row", { timeout: 20000 });
 
-  const openDialog = async (url, options = {}) => {
-    await page.getByRole("button", { name: "Add HTML" }).click();
-    await page.waitForSelector(".modal");
-    await page.fill(".modal .field input", url);
-    if (options.page !== undefined) await page.selectOption(".field-grid select", options.page);
-    await page.getByRole("button", { name: /^Convert/ }).click();
-  };
+  // 1. first run: the dialog asks for the one-time browser download
+  await page.getByRole("button", { name: "Add HTML" }).click();
+  await page.waitForSelector(".modal");
+  await page.waitForSelector(".browser-setup", { timeout: 10000 });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: join(outDir, "html-browser-setup.png") });
+  await page.getByRole("button", { name: /Download Chromium/ }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(outDir, "html-browser-downloading.png") });
+  await page.waitForSelector(".browser-setup", { state: "detached", timeout: 300000 });
+  await page.waitForTimeout(300);
 
-  await openDialog(`http://127.0.0.1:${fixturePort}/broken.html`);
+  // 2. a converted page: Send is primary, warnings carry their impact
+  await page.fill(".modal .field input", `http://127.0.0.1:${fixturePort}/broken.html`);
+  await page.getByRole("button", { name: /^Convert/ }).click();
   await page.waitForSelector(".preview-block", { timeout: 60000 });
   await page.waitForSelector(".preview-page img", { timeout: 30000 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(outDir, "html-preview-warnings.png") });
 
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: /^Send to/ }).click();
   await page.waitForSelector(".modal", { state: "detached", timeout: 60000 });
   await page.waitForSelector('.list-row:has-text("Deliberately Broken Page")', { timeout: 30000 });
-  await page.waitForTimeout(1200);
+  // one live operation status: the toast should name the destination and the
+  // evidence the row shows, not a stale "uploading"
+  await page.waitForSelector(".toast", { timeout: 20000 });
+  await page.waitForFunction(() => {
+    const toast = document.querySelector(".toast");
+    return toast !== null && /tablet synced|waiting for the tablet|in the cloud|verified/.test(toast.textContent ?? "");
+  }, { timeout: 30000 });
+  const toastText = await page.textContent(".toast");
   await page.screenshot({ path: join(outDir, "html-sent.png") });
 
-  await openDialog(`http://127.0.0.1:${fixturePort}/math-katex.html`);
+  await page.getByRole("button", { name: "Add HTML" }).click();
+  await page.waitForSelector(".modal");
+  await page.fill(".modal .field input", `http://127.0.0.1:${fixturePort}/math-katex.html`);
+  await page.getByRole("button", { name: /^Convert/ }).click();
   await page.waitForSelector(".preview-block", { timeout: 60000 });
   await page.waitForSelector(".warning-list, .verdict-ok", { timeout: 30000 });
   await page.waitForTimeout(400);
@@ -113,7 +138,8 @@ try {
     capturedAt: new Date().toISOString(),
     engineUrl: `http://127.0.0.1:${enginePort}`,
     fixtureOrigin: `http://127.0.0.1:${fixturePort}`,
-    screenshots: ["html-preview-warnings.png", "html-sent.png", "html-preview-math-rm2.png"],
+    toast: toastText,
+    screenshots: ["html-browser-setup.png", "html-browser-downloading.png", "html-preview-warnings.png", "html-sent.png", "html-preview-math-rm2.png"],
   };
   writeFileSync(join(outDir, "capture.json"), JSON.stringify(report, null, 2));
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");

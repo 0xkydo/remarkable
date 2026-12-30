@@ -23,11 +23,18 @@
 - A device token is full library access: reads and writes. Losing it means the account's library, not
   just files this app sent.
 
-## Keychain status
+## Keychain
 
-`docs/setup.md` documents the intended implementation (Security framework item, `kSecClassGenericPassword`,
-access on this machine only). In this slice the CLI/engine take the token from the environment; the shell
-does not yet read or write the keychain. That is the first item of the follow-up slice.
+`SecretStore` (`packages/engine/src/secrets.ts`) with a macOS Keychain implementation: generic-password items
+under service `app.kydo.remarkable`, written by `remarkable auth login` and read at startup before the
+transport exists. `REMARKABLE_DEVICE_TOKEN` overrides it (CI, containers); `REMARKABLE_SECRETS=memory` keeps
+credentials in memory only. The token is never printed by `auth status`, never written to logs, JSON or the data
+directory, and only `auth login --print-token` shows it once. `auth status` reports the backend, whether it is
+available, the service name and the token's source — not the token.
+
+`security` takes the value as an argument, so the token is briefly visible in the process arguments of that
+platform call (not in our own command lines). A locked or unavailable keychain degrades to "missing token —
+pair again", never to a crash.
 
 ## Local surface
 

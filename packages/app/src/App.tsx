@@ -22,16 +22,56 @@ export default function App(): JSX.Element {
   const [dragging, setDragging] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showHtmlDialog, setShowHtmlDialog] = useState(false);
+  /** the one operation whose live status drives both its row and the toast */
+  const [focusOp, setFocusOp] = useState<{ opId: string; title: string; folder: string; lastLevel: string | null } | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [firstPaintMs, setFirstPaintMs] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const startedAt = useRef(performance.now());
 
-  const notify = useCallback((message: string) => {
+  const notify = useCallback((message: string, holdMs = 4200) => {
     setToast(message);
-    window.setTimeout(() => setToast((current) => (current === message ? null : current)), 4200);
+    window.setTimeout(() => setToast((current) => (current === message ? null : current)), holdMs);
   }, []);
+
+  const folderName = useCallback(
+    (folderId: string): string =>
+      folderId === "" ? "the library root" : (library?.folders.find((candidate) => candidate.id === folderId)?.name ?? "the library"),
+    [library],
+  );
+
+  /**
+   * One live operation status: the toast is derived from the operation's own
+   * evidence on every poll, so it moves uploading → in cloud → tablet synced and
+   * never keeps saying "uploading" after the row already says tablet-synced.
+   */
+  useEffect(() => {
+    if (focusOp === null) return;
+    const op = ops.find((candidate) => candidate.opId === focusOp.opId);
+    if (op === undefined) return;
+    const destination = folderName(focusOp.folder);
+    const settled = op.level === "device-verified" || op.level === "tablet-sync-observed" || op.level === "waiting-for-device" || op.level === "error";
+    if (op.level === "error") {
+      notify(`Upload of “${op.title}” failed — ${op.error?.message ?? "see the operation list"}`, 7000);
+      setFocusOp(null);
+      return;
+    }
+    if (op.level === focusOp.lastLevel) return;
+    const sentence =
+      op.level === "tablet-sync-observed"
+        ? `Sent to ${destination} — the tablet synced it`
+        : op.level === "device-verified"
+          ? `Sent to ${destination} — verified on the tablet`
+          : op.level === "waiting-for-device"
+            ? `Sent to ${destination} — waiting for the tablet`
+            : op.level === "cloud-visible"
+              ? `Sent to ${destination} — in the cloud, waiting for the tablet`
+              : `Sent to ${destination} — ${op.evidence.label.toLowerCase()}`;
+    notify(sentence, settled ? 5200 : 3600);
+    setFocusOp({ ...focusOp, lastLevel: op.level, title: op.title });
+    if (op.level === "device-verified") setFocusOp(null);
+  }, [ops, focusOp, folderName, notify]);
 
   const loadLibrary = useCallback(async (includeHidden: boolean) => {
     const result = await api.library(includeHidden);
@@ -96,7 +136,11 @@ export default function App(): JSX.Element {
     return items.filter((item) => {
       if (!showHidden && item.hidden) return false;
       if (selectedFolder !== null && item.parent !== selectedFolder && item.id !== selectedFolder) return false;
-      if (needle !== "" && !item.name.toLowerCase().includes(needle)) return false;
+      if (needle !== "") {
+        // authors and the synced title are part of what a person searches for
+        const haystack = [item.name, item.authors?.title ?? "", ...(item.authors?.authors ?? [])].join(" ").toLowerCase();
+        if (!haystack.includes(needle)) return false;
+      }
       return true;
     });
   }, [items, query, selectedFolder, showHidden]);
@@ -171,7 +215,7 @@ export default function App(): JSX.Element {
           <span className={`mode-chip mode-${status?.mode ?? "fixture"}`}>{status?.mode === "http" ? "account" : "fixture demo"}</span>
         </div>
         <div className="top-actions">
-          <input className="search" placeholder="Filter by title" value={query} onChange={(event) => setQuery(event.target.value)} spellCheck={false} />
+          <input className="search" placeholder="Filter by title or author" value={query} onChange={(event) => setQuery(event.target.value)} spellCheck={false} />
           <button
             type="button"
             className="ghost-button"
@@ -282,9 +326,10 @@ export default function App(): JSX.Element {
           defaultFolder={selectedFolder}
           onClose={() => setShowHtmlDialog(false)}
           onNotify={notify}
-          onSent={(docId) => {
+          onSent={(op) => {
             setShowHtmlDialog(false);
-            setSelectedId(docId);
+            setSelectedId(op.docId);
+            setFocusOp({ opId: op.opId, title: op.title, folder: op.folder, lastLevel: null });
             void loadLibrary(showHidden);
           }}
         />

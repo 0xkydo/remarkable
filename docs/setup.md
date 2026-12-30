@@ -5,8 +5,9 @@
 - Node ≥ 22.5 (built-in `node:sqlite`; developed on Node 26).
 - pnpm 12 (`corepack enable`).
 - macOS 13+ for the shell; Xcode command line tools; Rust stable ≥ 1.77 for Tauri.
-- Chromium for HTML → PDF, installed into the Playwright cache: `pnpm exec playwright install chromium`
-  (~130 MB, once per machine). PDF sending needs no browser.
+- Chromium for HTML → PDF. Development can reuse `pnpm exec playwright install chromium-headless-shell`;
+  the app downloads its own the first time someone converts HTML, so packaged users need no Playwright
+  knowledge. PDF sending needs no browser at all.
 - No reMarkable account is needed for the fixture demo.
 
 ## Install and build
@@ -49,17 +50,27 @@ cd apps/desktop && pnpm debug && ./src-tauri/target/debug/remarkable-desktop
 What the shell does at launch:
 
 1. Picks a free loopback port.
-2. Finds Node (`REMARKABLE_NODE`, common install paths, `~/.nvm/versions/node/*`, `~/.capy/work/toolchain`).
+2. Finds Node: the bundled runtime first, then `REMARKABLE_NODE`, then common install paths
+   (`~/.nvm/versions/node/*`, `~/.capy/work/toolchain`) for `tauri dev` builds.
 3. Spawns `engine.mjs serve --port <p> --home <app data>/data` from
-   `Contents/Resources/engine/engine.mjs` (a single-file esbuild bundle of the CLI). The bundle keeps
-   Playwright, pdf-lib, pdfjs-dist and `@remarkable/convert` external and ships them as plain JS under
-   `Contents/Resources/engine/node_modules`, so conversion works with no `node_modules` install; Chromium
-   itself is not bundled and comes from the user's Playwright cache.
+   `Contents/Resources/engine/engine.mjs` (a single-file esbuild bundle of the CLI) using the Node runtime at
+   `Contents/Resources/engine/node`, so the app needs no Node install and works with a minimal `PATH`. The
+   bundle keeps Playwright, pdf-lib, pdfjs-dist and `@remarkable/convert` external and ships them as plain JS
+   under `Contents/Resources/engine/node_modules`. Chromium is not bundled: the engine downloads
+   `chromium-headless-shell` into its own directory on the first HTML conversion (see below).
 4. Waits for `/api/health`, injects the engine URL into the WebView, opens the window.
 5. Kills the child on exit. Engine output goes to `~/Library/Logs/app.kydo.remarkable/engine.log`.
 
 `scripts/build-desktop-assets.mjs` produces both the WebView bundle and the engine bundle, so the shell
 never needs a dev server.
+
+### Runtime and architecture
+
+`scripts/fetch-node.mjs` downloads the pinned Node runtime (version and SHA-256 in the script, cached outside
+the repo, verified on every reuse) and puts it at `resources/engine/node`, which `build-desktop-assets.mjs`
+calls, so `pnpm --filter @remarkable/desktop build` is reproducible from a clean checkout. Only macOS arm64 is
+produced today: other architectures need their own tarball pin (and a universal binary is a later step).
+Packaging a Node runtime means shipping its licence with the bundle.
 
 ### Sidecar packaging options (decision pending)
 
@@ -124,6 +135,16 @@ concurrency and commit attempts are all overridable
 `REMARKABLE_COLD_CONCURRENCY`, `REMARKABLE_COMMIT_ATTEMPTS`). Nothing has been validated against a live
 account yet — that is the next thread's job.
 
+## Keychain
+
+`packages/engine/src/secrets.ts` is the `SecretStore` interface plus its macOS Keychain implementation
+(`/usr/bin/security`, service `app.kydo.remarkable`, one item per credential; override the service with
+`REMARKABLE_KEYCHAIN_SERVICE`, e.g. for a disposable test entry). `remarkable auth login --code …` writes the
+device id and token there, `remarkable auth status` reports only whether a token is present and where it came
+from, `remarkable auth forget` deletes both. `REMARKABLE_DEVICE_TOKEN` still wins when set, for CI and
+headless runs; `REMARKABLE_SECRETS=memory` keeps everything in memory. Tokens are never printed unless
+`--print-token` is passed to `login`, and never logged.
+
 ## HTML → PDF
 
 The converter is vendored in `packages/convert` (MIT, see its `PROVENANCE.md`) and driven through the
@@ -143,8 +164,15 @@ shared process-wide, conversions queue at two at a time, and the browser closes 
 
 Production notes:
 
-- `chromium-headless-shell` is enough (`pnpm exec playwright install chromium-headless-shell`, or
-  `--with-deps` on Linux CI); the converter only needs headless printing, not a windowed Chromium.
+- The browser is app-owned: `BrowserManager` keeps it under `<home>/browsers` (`REMARKABLE_BROWSER_DIR`),
+  points `PLAYWRIGHT_BROWSERS_PATH` there, and downloads `chromium-headless-shell` on first HTML use —
+  single-flight, retried on request, with the failure kept so a restart can show it. `remarkable browser
+  status` and `remarkable browser install` expose the same thing to the CLI, and `GET /api/browser` /
+  `POST /api/browser/install` to the app. A development machine that already ran `pnpm exec playwright
+  install` is used as-is (`REMARKABLE_BROWSER_SYSTEM_FALLBACK=0` disables that convenience).
+- It downloads about 130 MB and takes about 210 MB on disk. Nothing here runs at launch: a PDF-only start
+  measures the same as before, and the engine only imports Playwright when a conversion starts.
+- `--with-deps` on Linux CI installs the shared libraries the headless shell needs.
 - Conversion is visually deterministic, not byte deterministic — text, page count, links and pixels match
   across runs, PDF bytes do not. Nothing may assume a stable converted hash.
 - Warnings are part of the contract: `HORIZONTAL_OVERFLOW`, `CLIPPED_CONTENT`, `TEXT_LOSS`,

@@ -20,11 +20,24 @@ export interface PlaywrightConverterOptions {
   /** hard wall-clock budget per conversion */
   timeoutMs?: number;
   inspect?: boolean;
+  /**
+   * Points Playwright at the app-owned browser before each launch (see
+   * BrowserManager); a launch failure without a browser is mapped to
+   * BROWSER_MISSING so the UI can offer the one-time download.
+   */
+  prepareBrowser?: () => void;
+  /** tells the engine to suggest the browser download when conversion fails for that reason */
+  onBrowserMissing?: () => void;
 }
 
 type ConvertModule = typeof import("@remarkable/convert");
 
 let modulePromise: Promise<ConvertModule> | null = null;
+
+/** Whether the lazily imported converter (and therefore Playwright) has been loaded. */
+export function isConverterModuleLoaded(): boolean {
+  return modulePromise !== null;
+}
 
 const loadConvert = (): Promise<ConvertModule> => {
   modulePromise ??= import("@remarkable/convert").catch((error: unknown) => {
@@ -65,6 +78,7 @@ export class PlaywrightHtmlConverter implements HtmlConverter {
 
   async #convert(input: ConverterInput, options: ConverterOptions): Promise<ConversionResult> {
     const convertModule = await loadConvert();
+    this.#options.prepareBrowser?.();
     const startedAt = Date.now();
     const warnings: ConversionWarning[] = [];
     const page = options.page ?? this.#options.defaultPage ?? "rm-2";
@@ -94,7 +108,16 @@ export class PlaywrightHtmlConverter implements HtmlConverter {
       });
     } catch (error) {
       const code = typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : "CONVERSION_FAILED";
-      throw new EngineError("CONVERTER_FAILED", `${code}: ${error instanceof Error ? error.message : String(error)}`, {
+      const message = error instanceof Error ? error.message : String(error);
+      if (code === "BROWSER_FAILED" && /Executable doesn't exist|executablePath|is not found at/i.test(message)) {
+        this.#options.onBrowserMissing?.();
+        throw new EngineError(
+          "BROWSER_MISSING",
+          "HTML conversion needs its Chromium download (one time, about 130 MB). Download it from Add HTML, or run `remarkable browser install`.",
+          { retryable: false, details: { code: "BROWSER_MISSING", needsBrowserInstall: true, warnings }, cause: error },
+        );
+      }
+      throw new EngineError("CONVERTER_FAILED", `${code}: ${message}`, {
         retryable: code === "TIMEOUT" || code === "BROWSER_FAILED",
         details: { code, stage: (error as { stage?: unknown }).stage, warnings },
         cause: error,
