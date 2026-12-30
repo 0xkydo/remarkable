@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What a Local-first Reading Library Owes Its Reader</title>
+<meta name="author" content="Test Fixture Author">
+<style>
+  :root { --ink: #14181f; --muted: #5a6472; --rule: #d8dde5; --accent: #8a2b2b; --paper: #fbfaf7; }
+  * { box-sizing: border-box; }
+  html { background: #e9e7e1; }
+  body {
+    margin: 0;
+    padding: 0;
+    font: 17px/1.62 "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  .site-header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 12px 28px;
+    background: rgba(251, 250, 247, 0.96);
+    border-bottom: 1px solid var(--rule);
+    font: 13px/1.2 "Helvetica Neue", Arial, sans-serif;
+    letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+  }
+  .site-header .brand { font-weight: 700; color: var(--ink); letter-spacing: 0.12em; }
+  .site-header nav { display: flex; gap: 18px; }
+  .site-header a { color: inherit; text-decoration: none; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 34px; max-width: 1000px; margin: 0 auto; padding: 30px 28px 48px; }
+  article header { border-bottom: 1px solid var(--rule); padding-bottom: 16px; margin-bottom: 22px; }
+  .kicker { font: 600 12px/1.2 "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  h1 { font-size: 34px; line-height: 1.14; margin: 0 0 12px; letter-spacing: -0.01em; }
+  .dek { font-size: 19px; line-height: 1.45; color: #313845; margin: 0 0 14px; }
+  .byline { font: 13px/1.4 "Helvetica Neue", Arial, sans-serif; color: var(--muted); display: flex; flex-wrap: wrap; gap: 10px; }
+  h2 { font-size: 22px; margin: 30px 0 10px; line-height: 1.25; }
+  h3 { font-size: 18px; margin: 22px 0 8px; }
+  p { margin: 0 0 14px; hyphens: auto; }
+  .lede::first-letter { float: left; font-size: 58px; line-height: 0.82; padding: 6px 8px 0 0; color: var(--accent); font-weight: 700; }
+  blockquote { margin: 20px 0; padding: 4px 0 4px 18px; border-left: 3px solid var(--accent); color: #3d3a34; font-style: italic; }
+  blockquote cite { display: block; margin-top: 8px; font: 13px/1.3 "Helvetica Neue", Arial, sans-serif; font-style: normal; color: var(--muted); }
+  figure { margin: 22px 0; }
+  figure img, figure svg { display: block; width: 100%; height: auto; border: 1px solid var(--rule); background: #fff; }
+  figcaption { font: 13px/1.45 "Helvetica Neue", Arial, sans-serif; color: var(--muted); margin-top: 8px; }
+  figcaption b { color: var(--ink); }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code { font: 14px/1.4 "SF Mono", "Menlo", monospace; background: #f0eee8; padding: 1px 4px; border-radius: 3px; }
+  aside.pull { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 14px 0; margin: 24px 0; font: 15px/1.5 "Helvetica Neue", Arial, sans-serif; color: #3d4654; }
+  aside.pull h3 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font: 14px/1.45 "Helvetica Neue", Arial, sans-serif; margin: 8px 0 18px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); }
+  th { background: #f1efe9; font-weight: 600; }
+  .sidebar { font: 14px/1.5 "Helvetica Neue", Arial, sans-serif; color: #3d4654; }
+  .sidebar h3 { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  .sidebar ol { margin: 0 0 18px; padding-left: 18px; }
+  .sidebar li { margin-bottom: 10px; }
+  .sidebar a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule); }
+  .footnotes { border-top: 1px solid var(--rule); margin-top: 32px; padding-top: 12px; font: 13px/1.5 "Helvetica Neue", Arial, sans-serif; color: var(--muted); }
+  .footnotes li { margin-bottom: 8px; }
+  sup a { text-decoration: none; }
+  .tag { display: inline-block; font: 11px/1 "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; border: 1px solid var(--rule); padding: 4px 7px; margin-right: 6px; color: var(--muted); }
+  @media print {
+    html { background: #fff; }
+    body { background: #fff; }
+    .layout { display: block; max-width: none; padding: 0; }
+    .sidebar { display: none; }
+    .site-header { position: static; border-bottom: 1px solid #999; }
+    a { color: #14181f; text-decoration: underline; }
+    h2 { break-after: avoid; }
+    figure, blockquote, aside.pull { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <span class="brand">Margin Notes</span>
+  <nav><a href="#section-2">Sections</a><a href="#notes">Notes</a><a href="https://example.org/archive">Archive</a></nav>
+</header>
+<div class="layout">
+<article>
+  <header>
+    <p class="kicker">Reading &amp; Software</p>
+    <h1>What a Local-first Reading Library Owes Its Reader</h1>
+    <p class="dek">A short essay on why the library list, not the upload spinner, is the feature — and what a paper page must keep when it becomes a PDF.</p>
+    <p class="byline"><span>By Test Fixture Author</span><span>30 December 2026</span><span>12 min read</span></p>
+  </header>
+
+  <p class="lede">Every reading tool eventually makes the same promise: your papers will be there, and they will be fast. The promise is easy to make and hard to keep once a network is involved, because the interesting part of the product is not the download — it is the few hundred milliseconds between wanting a paper and being inside it.</p>
+
+  <p>A local-first library inverts the usual order. The list arrives from disk, the PDF opens from disk, and the network becomes a background reconciler that never blocks the reader. That inversion has a cost: everything that used to happen on a server — conversion, hashing, upload, verification — now has to happen on a laptop, under a deadline, with visible honest states.</p>
+
+  <h2 id="section-1">1. Conversion is a reading feature</h2>
+
+  <p>When the reader adds an HTML page, the page has to become an ordinary PDF before it can join the library. That conversion is where fidelity is won or lost. A print pipeline that silently drops the second column, clips a figure, or rasterizes text into pixels produces a document that opens quickly and reads badly. The reader notices immediately, and no amount of sync correctness repairs it.<sup><a href="#fn1" id="ref1">1</a></sup></p>
+
+  <figure>
+    <img src="assets/figure-layout.png" alt="Diagram: a page flowing through settle, print and verify stages" width="1200" height="620">
+    <figcaption><b>Figure 1.</b> A conversion pipeline that keeps the reader waiting on the same stages it can name. Every arrow is a bounded step with an observable success condition, not a fixed sleep.</figcaption>
+  </figure>
+
+  <p>The good news is that a real browser already knows how to paginate. The hard part is not layout, it is <em>controlling</em> it: deciding when the page has stopped changing, which requests are allowed, and what a failure means when the deadline arrives.</p>
+
+  <h2 id="section-2">2. Fidelity is specific</h2>
+
+  <p>“Accurate” is not a single property. In practice it decomposes into a handful of things a reader can check in a few seconds:</p>
+
+  <table>
+    <thead><tr><th>Property</th><th>What the reader sees</th><th>How it fails</th></tr></thead>
+    <tbody>
+      <tr><td>Selectable text</td><td>Highlight, search, dictionary</td><td>Rasterized pages, glyph soup</td></tr>
+      <tr><td>Embedded fonts</td><td>The intended typeface, everywhere</td><td>Substituted serif with wrong metrics</td></tr>
+      <tr><td>Figures</td><td>The whole figure, uncropped</td><td>Clipped right edge, blank lazy image</td></tr>
+      <tr><td>Links</td><td>Footnotes and sources tappable</td><td>Lost annotations</td></tr>
+      <tr><td>Pagination</td><td>Headings stay with their sections</td><td>Orphaned heading, blank page</td></tr>
+    </tbody>
+  </table>
+
+  <p>Each row is testable, and each one has a diagnostic that can be collected before the PDF exists. A page that overflows its box horizontally will clip; a page whose images are still pending will print blank boxes; a page with a sticky header will paint that header over the first paragraph of page one.</p>
+
+  <blockquote>
+    The output of a converter is not a PDF. It is a PDF plus a statement about what the converter knows it got wrong.
+    <cite>— working note, conversion probe</cite>
+  </blockquote>
+
+  <h2 id="section-3">3. Bounded, not patient</h2>
+
+  <p>Waiting for “network idle” is the most common way conversion pipelines hang. A page with a websocket heartbeat is never idle; a page with a slow analytics beacon is idle too early. The alternative is to wait for things you can name: fonts ready, images complete, DOM quiet for a few hundred milliseconds, and an overall deadline.<sup><a href="#fn2" id="ref2">2</a></sup></p>
+
+  <aside class="pull">
+    <h3>What “settled” has to mean</h3>
+    <p>A page is settled when nothing observable is still in flight: no pending image loads, no DOM mutations for the quiet window, and no network response for the idle window. If any of that cannot be reached, print anyway and say so.</p>
+  </aside>
+
+  <p>Deadlines also decide behaviour. A conversion that runs out of budget can either fail loudly or print what it has with a warning attached. Both are defensible; silently printing a half-loaded page is not.</p>
+
+  <h3>3.1 Pagination for a smaller screen</h3>
+
+  <p>A reMarkable page is roughly 157 × 210 mm. Laying out for that page directly, rather than for A4 and letting the device zoom out, keeps body text at its intended physical size and makes page breaks predictable. The setting is one number, and it is worth making it the default for a reading library.</p>
+
+  <p>It follows that a converter should report its exact settings — page size, margins, scale, media type, locale, timezone — next to the PDF. Reproducibility is a feature of the artifact, and it is cheap.</p>
+
+  <h2 id="section-4">4. What stays out</h2>
+
+  <p>Nothing about this requires a cloud. Conversion runs locally; the PDF is a local file before it is anything else; the upload state machine starts after the file exists and never blocks reading. The reader can inspect the result, and the pipeline can be re-run later against the same source and the same settings.</p>
+
+  <p class="tags"><span class="tag">local-first</span><span class="tag">fidelity</span><span class="tag">pagination</span></p>
+
+  <div class="footnotes" id="notes">
+    <h3>Notes</h3>
+    <ol>
+      <li id="fn1">A rasterized page still scrolls quickly; it simply cannot be searched. <a href="#ref1">↩</a></li>
+      <li id="fn2">See <a href="https://example.org/settle">the settle notes</a> and <a href="https://example.org/deadline">deadline handling</a>. <a href="#ref2">↩</a></li>
+    </ol>
+  </div>
+</article>
+
+<aside class="sidebar">
+  <h3>In this issue</h3>
+  <ol>
+    <li><a href="#section-1">Conversion is a reading feature</a></li>
+    <li><a href="#section-2">Fidelity is specific</a></li>
+    <li><a href="#section-3">Bounded, not patient</a></li>
+    <li><a href="#section-4">What stays out</a></li>
+  </ol>
+  <h3>Elsewhere</h3>
+  <ol>
+    <li><a href="https://example.org/paper">Reading papers on small screens</a></li>
+    <li><a href="https://example.org/sync">Honest sync states</a></li>
+  </ol>
+</aside>
+</div>
+</body>
+</html>

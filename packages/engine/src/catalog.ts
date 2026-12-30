@@ -50,6 +50,16 @@ export interface LibraryItemView {
   pdf: { hash: string | null; cached: boolean };
   sync: SyncEvidence;
   opId: string | null;
+  /** provenance of the HTML conversion that produced this PDF, if any */
+  conversion: ConversionSummary | null;
+}
+
+export interface ConversionSummary {
+  converter: string;
+  source: string;
+  page: string;
+  warnings: { code: string; severity: string; message: string }[];
+  pageCount: number | null;
 }
 
 export interface FolderView {
@@ -71,6 +81,22 @@ export interface LibrarySnapshot {
   counts: { items: number; visible: number; folders: number; documents: number; hidden: number };
   items: LibraryItemView[];
   folders: FolderView[];
+}
+
+function conversionSummary(json: string | null): ConversionSummary | null {
+  if (json === null) return null;
+  try {
+    const provenance = JSON.parse(json) as { converter?: unknown; source?: unknown; settings?: { page?: { preset?: unknown } }; warnings?: { code: string; severity: string; message: string }[]; pageCount?: number | null };
+    return {
+      converter: typeof provenance.converter === "string" ? provenance.converter : "unknown",
+      source: typeof provenance.source === "string" ? provenance.source : "",
+      page: typeof provenance.settings?.page?.preset === "string" ? provenance.settings.page.preset : "?",
+      warnings: Array.isArray(provenance.warnings) ? provenance.warnings.map((warning) => ({ code: warning.code, severity: warning.severity, message: warning.message })) : [],
+      pageCount: provenance.pageCount ?? null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 const totalRequests = (stats: TransportStats): number => stats.readRoot + stats.readBlob + stats.writeBlob + stats.commitRoot + stats.missingBlobs;
@@ -240,6 +266,7 @@ export class Catalog {
           synced_at: started,
           pdf_cached_at: pdfEntry !== undefined && previous?.pdf_hash === pdfEntry.hash ? (previous.pdf_cached_at ?? null) : pdfEntry !== undefined && this.deps.blobs.has(pdfEntry.hash) ? started : null,
           origin: "cloud",
+          conversion_json: previous?.conversion_json ?? null,
         } satisfies ItemRow;
       } catch (error) {
         if (previous !== undefined) {
@@ -380,6 +407,7 @@ export class Catalog {
         pdf: { hash: row.pdf_hash, cached: pdfCached },
         sync: op !== undefined ? evidenceFromOp(op) : cloudItemEvidence({ generation: row.root_generation, pdfCached, syncedAt: row.synced_at }),
         opId: op?.op_id ?? null,
+        conversion: conversionSummary(row.conversion_json ?? op?.conversion_json ?? null),
       });
     }
 

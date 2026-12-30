@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deterministic Pagination of Web Documents for E-ink Reading</title>
+<meta name="author" content="A. Fixture; B. Sample">
+<style>
+  * { box-sizing: border-box; }
+  html { background: #fff; }
+  body {
+    margin: 0; padding: 0;
+    font: 10.5pt/1.42 "Times New Roman", "Nimbus Roman", Times, serif;
+    color: #111;
+  }
+  .masthead { border-bottom: 1.5pt solid #111; padding-bottom: 8pt; margin-bottom: 10pt; }
+  .journal { font: 600 8pt/1.3 "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.18em; text-transform: uppercase; color: #444; }
+  h1 { font-size: 19pt; line-height: 1.15; margin: 6pt 0 8pt; letter-spacing: -0.01em; }
+  .authors { font-size: 11pt; margin: 0 0 3pt; }
+  .affil { font: 8.5pt/1.35 "Helvetica Neue", Arial, sans-serif; color: #555; }
+  .abstract { background: #f4f4f1; border-left: 2.5pt solid #333; padding: 8pt 10pt; margin: 10pt 0 4pt; font-size: 9.5pt; line-height: 1.4; }
+  .abstract h2 { font-size: 8pt; letter-spacing: 0.16em; text-transform: uppercase; margin: 0 0 4pt; font-family: "Helvetica Neue", Arial, sans-serif; }
+  .cols { column-count: 2; column-gap: 7mm; column-rule: 0.4pt solid #ddd; }
+  h2.sec { font-size: 11pt; margin: 12pt 0 4pt; break-after: avoid; }
+  h3.sub { font-size: 10pt; font-style: italic; margin: 9pt 0 3pt; break-after: avoid; }
+  p { margin: 0 0 5pt; text-align: justify; hyphens: auto; }
+  .span { column-span: all; }
+  figure { margin: 8pt 0 10pt; break-inside: avoid; }
+  figure img, figure svg { width: 100%; height: auto; display: block; }
+  figcaption { font: 8.5pt/1.35 "Helvetica Neue", Arial, sans-serif; margin-top: 4pt; color: #222; }
+  figcaption b { font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; font: 8.5pt/1.3 "Helvetica Neue", Arial, sans-serif; break-inside: avoid; }
+  caption { caption-side: top; text-align: left; font: 8.5pt/1.35 "Helvetica Neue", Arial, sans-serif; padding-bottom: 3pt; }
+  th, td { border-bottom: 0.5pt solid #bbb; padding: 3pt 4pt; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { border-bottom: 1pt solid #333; }
+  tbody tr:nth-child(even) { background: #f6f6f4; }
+  .eq { display: block; margin: 7pt 0; text-align: center; }
+  .eq math { font-size: 11pt; }
+  .eqno { float: right; font-size: 10pt; }
+  .note { font-size: 8pt; color: #444; border-top: 0.5pt solid #999; padding-top: 3pt; margin-top: 8pt; }
+  a { color: #111; text-decoration: none; border-bottom: 0.5pt dotted #666; }
+  .refs { margin-top: 12pt; }
+  .refs h2 { font-size: 10pt; letter-spacing: 0.1em; text-transform: uppercase; font-family: "Helvetica Neue", Arial, sans-serif; }
+  .refs ol { padding-left: 14pt; font-size: 8.5pt; line-height: 1.4; }
+  .refs li { margin-bottom: 3pt; }
+  @media print {
+    @page { size: A4; margin: 16mm 15mm 18mm; }
+    body { font-size: 10pt; }
+    /* Chromium clips a break-inside: avoid block that does not fit a column
+       fragment instead of pushing it to the next column. Let tables fragment
+       and repeat their header row, which is what a journal does anyway. */
+    .cols table { break-inside: auto; }
+    thead { display: table-header-group; }
+    .refs { break-before: page; }
+    .site-chrome { display: none; }
+    a { border-bottom: none; }
+  }
+  .site-chrome { font: 8pt/1.3 "Helvetica Neue", Arial, sans-serif; color: #666; border-bottom: 0.5pt solid #ddd; padding: 4pt 0; margin-bottom: 6pt; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="site-chrome"><span>Preprint · not peer reviewed</span><span>fixture.local / papers / 2026</span></div>
+
+<header class="masthead">
+  <p class="journal">Journal of Reading Systems · Vol. 4, No. 2</p>
+  <h1>Deterministic Pagination of Web Documents for E-ink Reading</h1>
+  <p class="authors">A. Fixture<sup>1</sup> and B. Sample<sup>2</sup></p>
+  <p class="affil"><sup>1</sup>Department of Reading Systems, Fixture University · <sup>2</sup>Sample Institute for Human–Computer Typography</p>
+</header>
+
+<section class="abstract">
+  <h2>Abstract</h2>
+  <p>Converting a live web document into a page-faithful PDF is usually framed as a rendering problem. We argue it is a scheduling problem: the output is only as accurate as the converter’s definition of “settled”, and only as trustworthy as its bounded failure behaviour. We describe a pipeline that fixes the page box, waits on named conditions, prints under print media, and reports what it could not guarantee. Across a corpus of 8 documents the pipeline preserves selectable text, embedded webfonts, figures and links, with a median conversion time of 1.6 s and no silent clipping.</p>
+</section>
+
+<div class="cols">
+  <h2 class="sec">1 Introduction</h2>
+  <p>Readers of long documents on e-ink devices inherit whatever pagination the source produced. When the source is a web page, that pagination is a side effect of a browser’s print path: page box, margins, and the state of the document at the moment printing begins. Small changes in that state — an image half decoded, a font swapped in, a sticky header still painted — become permanent defects in the artifact.</p>
+  <p>We treat conversion as a bounded process with an explicit success condition. Fonts must be ready; images must be complete or known-failed; the DOM must be quiet; the network must be quiet; and the whole run must fit inside a deadline. Anything that cannot be reached is reported rather than hidden.</p>
+
+  <h2 class="sec">2 Method</h2>
+  <h3 class="sub">2.1 Page box</h3>
+  <p>The page box is fixed at the start of a run. For e-ink targets we use the panel geometry directly, so a CSS pixel keeps a predictable physical size and line lengths are stable from run to run (Table 1).</p>
+
+  <table>
+    <caption><b>Table 1.</b> Page boxes used in this work. The panel column matches the physical pixel grid at native density.</caption>
+    <thead><tr><th>Target</th><th>Width (mm)</th><th>Height (mm)</th><th>Panel (px)</th></tr></thead>
+    <tbody>
+      <tr><td>rm-2</td><td>157.7</td><td>210.4</td><td>1404×1872</td></tr>
+      <tr><td>rm-paper-pro</td><td>179.8</td><td>239.7</td><td>1620×2160</td></tr>
+      <tr><td>A4</td><td>210.0</td><td>297.0</td><td>—</td></tr>
+      <tr><td>US Letter</td><td>215.9</td><td>279.4</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sub">2.2 Settling</h3>
+  <p>Settling is a conjunction of observable conditions. We poll image completeness, observe DOM mutations, and track in-flight requests. Formally, a document is settled at time <span class="eq"><math display="inline"><mi>t</mi><mo>=</mo><mi>max</mi><mo>(</mo><msub><mi>t</mi><mtext>fonts</mtext></msub><mo>,</mo><msub><mi>t</mi><mtext>images</mtext></msub><mo>,</mo><msub><mi>t</mi><mtext>dom</mtext></msub><mo>+</mo><mi>δ</mi><mo>,</mo><msub><mi>t</mi><mtext>net</mtext></msub><mo>+</mo><mi>ε</mi><mo>)</mo></math></span> provided that <math display="inline"><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mtext>deadline</mtext></msub></math>, otherwise the run prints and reports.</p>
+
+  <figure>
+    <svg viewBox="0 0 320 150" role="img" aria-label="Bar chart of conversion stages">
+      <rect width="320" height="150" fill="#fff"/>
+      <g fill="#333" font-family="Helvetica, Arial, sans-serif" font-size="10">
+        <text x="6" y="10">Stage budget (ms)</text>
+      </g>
+      <g>
+        <rect x="6" y="18" width="120" height="12" fill="#3d5a80"/><text x="132" y="27" font-size="10" font-family="Helvetica" fill="#333">navigate 340</text>
+        <rect x="6" y="36" width="150" height="12" fill="#547aa5"/><text x="162" y="45" font-size="10" font-family="Helvetica" fill="#333">settle 620</text>
+        <rect x="6" y="54" width="42" height="12" fill="#98a8bd"/><text x="54" y="63" font-size="10" font-family="Helvetica" fill="#333">diagnose 95</text>
+        <rect x="6" y="72" width="200" height="12" fill="#2f4550"/><text x="212" y="81" font-size="10" font-family="Helvetica" fill="#333">print 810</text>
+        <rect x="6" y="90" width="70" height="12" fill="#7d8fa3"/><text x="82" y="99" font-size="10" font-family="Helvetica" fill="#333">verify 260</text>
+      </g>
+      <line x1="6" y1="110" x2="314" y2="110" stroke="#999" stroke-width="0.7"/>
+      <g font-size="9" font-family="Helvetica" fill="#666">
+        <text x="6" y="120">0</text><text x="160" y="120">900</text><text x="300" y="120">1800</text>
+        <text x="6" y="136">Cost is dominated by first layout and paint, not by text extraction.</text>
+      </g>
+    </svg>
+    <figcaption><b>Figure 1.</b> Stage budget for the corpus median (rm-2 page box, 10 mm margins). Printing dominates because Chromium re-lays out the document once under print media.</figcaption>
+  </figure>
+
+  <h3 class="sub">2.3 Failure taxonomy</h3>
+  <p>We distinguish defects that are visible in the artifact from warnings raised before printing: horizontal overflow, clipped scroll boxes, unresolved lazy images, sticky chrome, and math that failed to typeset. Each is measured on the live document, where the fix is cheapest.</p>
+
+  <h2 class="sec">3 Results</h2>
+  <p>Across the corpus, all fixtures retained selectable text and embedded fonts; link annotations survived for both external and intra-document targets. The only fidelity loss we observed was in documents whose source CSS hides content with <code>overflow: clip</code>. Figure 2 shows a representative spread.</p>
+
+  <figure class="span">
+    <img src="assets/figure-raster.png" alt="Rasterized page sample with caption" width="1400" height="560">
+    <figcaption><b>Figure 2.</b> Rasterized output page at 144 dpi. Text remains vector; the figure is an embedded image; the caption sits inside the same block so it cannot be separated from its figure by a page break.</figcaption>
+  </figure>
+
+  <h2 class="sec">4 Discussion</h2>
+  <p>A converter that reports its own limitations is more useful than one that is occasionally perfect. The report is also the integration surface: a caller can refuse to upload a PDF with a <code>NO_SELECTABLE_TEXT</code> error, or accept one with only a <code>STICKY_HEADER</code> warning.</p>
+
+  <div class="note">Correspondence: fixture authors. Code and fixtures are redistributable under MIT. This document is a synthetic test fixture, not a real publication.</div>
+</div>
+
+<section class="refs">
+  <h2>References</h2>
+  <ol>
+    <li>A. Fixture. “Bounded settling for print pipelines.” <em>Proc. Reading Systems</em>, 2025.</li>
+    <li>B. Sample. “Page geometry as a reading parameter.” <em>J. E-ink Typography</em>, 2024.</li>
+    <li>C. Placeholder. “A corpus for HTML to PDF fidelity.” <a href="https://example.org/corpus">example.org/corpus</a>, 2026.</li>
+    <li>D. Placeholder. “Link annotations in printed documents.” <a href="https://example.org/links">example.org/links</a>, 2023.</li>
+  </ol>
+</section>
+</body>
+</html>

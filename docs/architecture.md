@@ -30,7 +30,8 @@ CLI         ──calls──►                    └────►  SendServ
   `root_state` (current and previous good root), `roots` (immutable snapshots with raw payloads),
   `items` (catalogue rows plus the raw metadata/content JSON and an `unknown_json` bucket),
   `ops` + `op_uploads` (the durable upload journal), `blobs` (cache index), `events` (evidence log),
-  `device_events` (tablet-authored signals).
+  `device_events` (tablet-authored signals), `previews` (converted HTML awaiting a decision), plus a
+  `conversion_json` column on `ops` and `items` for the provenance of a converted document.
 - `blobs/aa/<sha256>` — content-addressed bytes, written to a temp file and renamed. PDFs, item
   indexes, metadata and root indexes all live here; a PDF is keyed by its own hash.
 - `demo-cloud/` — the deterministic fake cloud used in fixture mode.
@@ -48,6 +49,30 @@ CLI         ──calls──►                    └────►  SendServ
 6. On any failure the previous tree stays served and `root_state.last_error` marks the catalogue stale.
 
 Cold metadata reads are bounded (`coldConcurrency`, default 4) rather than inheriting rmapi's 20.
+
+## HTML conversion
+
+Conversion is an engine capability, not a front-end trick: the CLI's `convert` and `send --url`, the app's
+Add HTML dialog and `POST /api/convert` all reach the same `HtmlConverter`.
+
+- `packages/convert` is the browser work: page boxes, print emulation, settle/scroll, page diagnostics and
+  the warning taxonomy. It is vendored (MIT) and has no protocol knowledge.
+- `packages/engine/src/converter/playwright.ts` wraps it: one Chromium for the whole process, a
+  `BoundedQueue` (default 2) so a folder of links cannot spawn a browser per tab, a hard failure when a PDF
+  has no selectable text, and `close()` wired into the engine's shutdown.
+- `TrivialHtmlConverter` satisfies the same interface without a browser, so ordinary tests and
+  `REMARKABLE_CONVERTER=trivial` stay deterministic and fast.
+- A preview is not a rehearsal: `convertForPreview()` stores the PDF as a `converted` blob and a `previews`
+  row, and `send({ previewId })` uploads those exact bytes. The bytes that were inspected are the bytes
+  that reach the cloud, and a second conversion cannot drift between the two steps.
+- Provenance (converter name and version, resolved page preset, margins, reader mode, source, timings,
+  warnings, hard-failure code) is stored on the op and on the item, and mirrored into
+  `.content.documentMetadata` so the tablet keeps a record of what it is showing.
+
+Warnings are data, not logs: `HORIZONTAL_OVERFLOW`, `CLIPPED_CONTENT`, `TEXT_LOSS`, `BLANK_PAGE`,
+`IMAGE_FAILED`, `IFRAME`, `MATH_ERROR`, `STICKY_HEADER` and friends ride along with the document and are
+shown before sending. `NO_SELECTABLE_TEXT` and an empty page area are hard failures: the conversion throws
+before the journal records an op, so a blank page cannot be uploaded.
 
 ## Upload state machine
 

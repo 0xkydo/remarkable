@@ -9,9 +9,11 @@ import { FixtureCloud } from "./transport/fixture.js";
 import { HttpTransport } from "./transport/http.js";
 import { DeviceUserTokenProvider } from "./transport/auth.js";
 import type { CloudTransport, TransportStats } from "./transport/types.js";
+import type { PreviewView } from "./send.js";
 import { TrivialHtmlConverter } from "./converter/trivial-html.js";
+import { PlaywrightHtmlConverter } from "./converter/playwright.js";
 import { seedDemoLibrary } from "./seed.js";
-import type { HtmlConverter } from "./converter/types.js";
+import type { ConversionProvenance, ConverterOptions, HtmlConverter } from "./converter/types.js";
 import { EngineError, asEngineError } from "./errors.js";
 import { LEVEL_ORDER, evidenceFromOp, levelFromOpState, reachedLevel, type SyncEvidence, type SyncLevel } from "./state.js";
 
@@ -33,8 +35,17 @@ export interface EngineStatus {
   };
   device: { observable: boolean; id: string | null; name: string | null; lastEventAt: number | null; lastEvent: string | null };
   ops: { total: number; pending: number; errors: number; cloudVisible: number; deviceVerified: number };
+  conversion: ConversionStats;
   transport: TransportStats;
   tunables: EngineConfig["tunables"];
+}
+
+export interface ConversionStats {
+  converter: string;
+  queued: number;
+  running: number;
+  completed: number;
+  failed: number;
 }
 
 export interface OpView {
@@ -53,6 +64,7 @@ export interface OpView {
   deviceVerifiedAt: number | null;
   cloudGeneration: number | null;
   error: { code: string | null; message: string | null } | null;
+  conversion: ConversionProvenance | null;
 }
 
 export interface EngineOptions extends ConfigOverrides {
@@ -70,6 +82,7 @@ export class Engine {
   readonly transport: CloudTransport;
   readonly catalog: Catalog;
   readonly sendService: SendService;
+  readonly converter: HtmlConverter;
   readonly startedAt: number;
   readonly #now: () => number;
   readonly #inflightOps = new Map<string, Promise<OpRow>>();
@@ -93,6 +106,7 @@ export class Engine {
         await new Promise<void>((resolve) => setTimeout(resolve, this.config.tunables.uploadRetry.baseDelayMs * attempt));
       },
     });
+    this.converter = options.converter ?? this.#createConverter();
     this.sendService = new SendService({
       store: this.store,
       blobs: this.blobs,
@@ -100,7 +114,7 @@ export class Engine {
       accountId: this.config.accountId,
       commitAttempts: this.config.tunables.commitAttempts,
       now: this.#now,
-      converter: options.converter ?? new TrivialHtmlConverter(),
+      converter: this.converter,
     });
   }
 
@@ -131,6 +145,25 @@ export class Engine {
       deviceName: this.config.fixture.deviceName,
       deviceSyncDelayMs: this.config.fixture.deviceSyncDelayMs,
     });
+  }
+
+  /**
+   * Production default is the real converter; `REMARKABLE_CONVERTER=trivial`
+   * keeps browser-free deterministic runs available (tests, smoke scripts that
+   * only move PDFs).
+   */
+  #createConverter(): HtmlConverter {
+    if (process.env["REMARKABLE_CONVERTER"] === "trivial") return new TrivialHtmlConverter();
+    return new PlaywrightHtmlConverter({
+      concurrency: this.config.tunables.conversionConcurrency,
+      defaultPage: this.config.tunables.conversionDefaultPage,
+      timeoutMs: this.config.tunables.conversionTimeoutMs,
+    });
+  }
+
+  conversationStats(): ConversionStats {
+    const stats = this.converter.stats?.() ?? { queued: 0, running: 0, completed: 0, failed: 0 };
+    return { converter: this.converter.name, ...stats };
   }
 
   async initialise(): Promise<void> {
@@ -176,6 +209,7 @@ export class Engine {
         cloudVisible: ops.filter((op) => reachedLevel(levelFromOpState(op.state), "cloud-visible")).length,
         deviceVerified: ops.filter((op) => op.state === "device-verified").length,
       },
+      conversion: this.conversationStats(),
       transport: { ...this.transport.stats },
       tunables: this.config.tunables,
     };
@@ -191,6 +225,21 @@ export class Engine {
 
   async send(input: SendInput): Promise<{ op: OpRow; reused: boolean; converted: boolean }> {
     return this.sendService.enqueue(input);
+  }
+
+  /** Convert HTML without sending it, for inspection in the app or the CLI. */
+  async preview(input: SendInput & { title?: string }): Promise<PreviewView> {
+    return this.sendService.convertForPreview(input);
+  }
+
+  previewPdf(previewId: string): { path: string; bytes: number } {
+    const preview = this.store.getPreview(previewId, this.config.accountId);
+    if (preview === undefined) throw new EngineError("NOT_FOUND", `conversion preview ${previewId} is not available`);
+    return { path: this.blobs.path(preview.pdf_hash), bytes: this.blobs.size(preview.pdf_hash) ?? 0 };
+  }
+
+  previews(): ReturnType<Store["listPreviews"]> {
+    return this.store.listPreviews(this.config.accountId, 20);
   }
 
   opView(op: OpRow): OpView {
@@ -210,6 +259,7 @@ export class Engine {
       deviceVerifiedAt: op.device_verified_at,
       cloudGeneration: op.cloud_generation,
       error: op.state === "error" ? { code: op.last_error_code, message: op.last_error } : null,
+      conversion: parseConversion(op.conversion_json),
     };
   }
 
@@ -336,7 +386,23 @@ export class Engine {
 
   close(): void {
     void this.transport.close?.();
+    void this.converter.close?.();
     this.store.close();
+  }
+
+  async closeAsync(): Promise<void> {
+    await this.transport.close?.();
+    await this.converter.close?.();
+    this.store.close();
+  }
+}
+
+function parseConversion(json: string | null): ConversionProvenance | null {
+  if (json === null) return null;
+  try {
+    return JSON.parse(json) as ConversionProvenance;
+  } catch {
+    return null;
   }
 }
 

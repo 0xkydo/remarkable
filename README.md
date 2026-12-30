@@ -28,6 +28,7 @@ behind the same interface.
 ```bash
 corepack enable && pnpm install
 pnpm build
+pnpm exec playwright install chromium   # once, for HTML -> PDF (installs Chromium into the Playwright cache)
 
 # 1. a demo library in a scratch data dir (3 folders, 5 papers with real PDFs)
 node packages/cli/dist/main.js fixture seed --demo --home /tmp/remarkable-demo
@@ -36,6 +37,10 @@ node packages/cli/dist/main.js fixture seed --demo --home /tmp/remarkable-demo
 node packages/cli/dist/main.js list   --home /tmp/remarkable-demo
 node packages/cli/dist/main.js sync   --home /tmp/remarkable-demo          # one root GET, no change
 node packages/cli/dist/main.js send ./paper.pdf --folder Papers --wait cloud --json --home /tmp/remarkable-demo
+
+# 2b. HTML -> PDF, the same way the app does it: convert, look at the warnings, then send the exact bytes
+node packages/cli/dist/main.js convert https://example.org/article --out /tmp/article.pdf --page rm-2
+node packages/cli/dist/main.js send /tmp/article.pdf --folder Papers --wait cloud --json --home /tmp/remarkable-demo
 node packages/cli/dist/main.js open "Reading papers at the speed of the filesystem" --home /tmp/remarkable-demo
 node packages/cli/dist/main.js bench --items 3000 --runs 7                 # launch-to-list baseline
 
@@ -48,7 +53,8 @@ pnpm --filter @remarkable/desktop build  # debug/release bundle in apps/desktop/
 ```
 
 `scripts/demo.sh` does steps 1–3 in one go, `scripts/smoke.sh` runs the CLI JSON surface with exit-code
-checks, and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](docs/benchmark.md).
+checks, `scripts/smoke-html.sh` covers the HTML path (conversion warnings, `NO_SELECTABLE_TEXT` refusal),
+and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](docs/benchmark.md).
 `scripts/screenshot.mjs` starts the engine and the built UI and captures real renders of the running app.
 
 ## What works
@@ -57,8 +63,11 @@ checks, and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](doc
   network call; a warm no-change reconcile is exactly one root GET.
 - **Reading:** PDF.js renders from the content-addressed cache. PDFs are fetched lazily on first open
   and cached by their **PDF hash**, so annotation or metadata churn never re-downloads them.
-- **Sending:** a PDF (or an HTML page through the converter interface) becomes a local document first,
-  then walks `local → uploading → uploaded → publishing → published → cloud-visible → waiting-for-device
+- **HTML → PDF:** a URL, local file or pasted HTML is converted by a vendored Playwright/Chromium
+  converter into a page-sized PDF (`rm-2` panel default, `rm-paper-pro`/`a4`/`letter` selectable), with the
+  resolved settings, source, timings and warnings stored on the document. Clipped content, missing
+  images, iframes, broken math and silently lost text are reported instead of swallowed.
+- **Sending:** a PDF (or a previewed HTML page, byte for byte) becomes a local document first, then walks `local → uploading → uploaded → publishing → published → cloud-visible → waiting-for-device
   → tablet-sync-observed → device-verified` with a durable journal at every step.
 - **Reliability primitives:** tolerant index/metadata parsing, canonical schema-4 serialisation, hash
   verification, generation-CAS root commit with read-back/rebase, idempotent replay without a new UUID.
@@ -73,7 +82,11 @@ checks, and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](doc
   reMarkable production.
 - "On device" is only ever claimed from a device-side probe. In fixture mode that probe is a simulated
   tablet; on a real account it needs the device observation work listed in the handoff.
-- HTML conversion is intentionally trivial here; the accurate Playwright converter is a separate thread.
+- HTML conversion is visually deterministic, not byte deterministic: two runs of the same page give the
+  same text, page count, links and pixels, but not the same PDF bytes. Cache and dedupe by content, not
+  by expected hash.
+- Conversion needs a Chromium build from the user's Playwright cache (`pnpm exec playwright install
+  chromium`); the desktop bundle ships the JS packages, not the browser. See [docs/setup.md](docs/setup.md).
 - Keychain storage is an interface plus a documented implementation, not wired into the shell yet.
 
 ## Repository map
@@ -81,7 +94,8 @@ checks, and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](doc
 | path | what |
 | --- | --- |
 | `packages/protocol` | index codec, root pointer, metadata tolerance, notifications, PDF fixtures |
-| `packages/engine` | store, blob cache, catalogue reconcile, upload state machine, transports, HTTP API |
+| `packages/engine` | store, blob cache, catalogue reconcile, upload state machine, HTML conversion queue, transports, HTTP API |
+| `packages/convert` | vendored Playwright HTML → PDF converter: page presets, diagnostics, warnings, corpus |
 | `packages/cli` | `remarkable` CLI, JSON envelopes, switchable exit codes, benchmark |
 | `packages/app` | React + Vite UI (works in a browser and inside the Tauri WebView) |
 | `apps/desktop` | Tauri 2 shell and the single-file engine bundle it spawns |

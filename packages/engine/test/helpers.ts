@@ -13,6 +13,8 @@ import {
   type IndexEntry,
 } from "@remarkable/protocol";
 import { createEngine, seedDemoLibrary, type Engine } from "../src/index.js";
+import { TrivialHtmlConverter } from "../src/converter/trivial-html.js";
+import type { HtmlConverter } from "../src/converter/types.js";
 import { FixtureCloud } from "../src/transport/fixture.js";
 
 const created: string[] = [];
@@ -123,9 +125,9 @@ export interface TestSetup {
   close: () => void;
 }
 
-export function setup(options: { corpus?: number; deviceAutoSync?: boolean; pdfFile?: string } = {}): TestSetup {
-  const home = tempDir();
-  const cloudDir = join(home, "cloud");
+export function setup(options: { corpus?: number; deviceAutoSync?: boolean; pdfFile?: string; converter?: HtmlConverter; home?: string; cloudDir?: string } = {}): TestSetup {
+  const home = options.home ?? tempDir();
+  const cloudDir = options.cloudDir ?? join(home, "cloud");
   if (options.corpus !== undefined) {
     const { seedFixtureCloud } = require("../src/seed.js") as typeof import("../src/seed.js");
     seedFixtureCloud({ dir: cloudDir, items: options.corpus, folders: 2, pdfDocuments: 2, seed: 3, accountId: "test", schemaVersion: 4 });
@@ -133,7 +135,7 @@ export function setup(options: { corpus?: number; deviceAutoSync?: boolean; pdfF
     seedDemoLibrary({ dir: cloudDir, accountId: "test" });
   }
   const cloud = new FixtureCloud(cloudDir, { deviceAutoSync: options.deviceAutoSync ?? false });
-  const engine = createEngine({ home, transport: cloud, accountId: "test" });
+  const engine = createEngine({ home, transport: cloud, accountId: "test", converter: options.converter ?? new TrivialHtmlConverter() });
   const close = (): void => {
     engine.close();
     cloud.close();

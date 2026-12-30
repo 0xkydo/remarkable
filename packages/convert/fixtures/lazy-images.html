@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Field Notes from a Slow Coast</title>
+<style>
+  * { box-sizing: border-box; }
+  html { background: #f2f0ea; }
+  body { margin: 0; font: 17px/1.66 "Iowan Old Style", Georgia, serif; color: #1b1d21; background: #fbfaf6; }
+  header.hero { padding: 40px 30px 26px; border-bottom: 1px solid #ddd8cc; background: #f7f4ec; }
+  h1 { font-size: 32px; line-height: 1.15; margin: 0 0 8px; max-width: 720px; }
+  .standfirst { font-size: 18px; color: #4a4f58; max-width: 640px; margin: 0; }
+  .meta { font: 12px/1.4 "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: #8a8478; margin: 0 0 14px; }
+  article { max-width: 720px; margin: 0 auto; padding: 26px 30px 60px; }
+  h2 { font-size: 21px; margin: 32px 0 10px; }
+  p { margin: 0 0 15px; }
+  figure { margin: 22px 0; }
+  figure img { display: block; width: 100%; height: auto; background: #e7e3d8; border: 1px solid #ddd8cc; }
+  figure img:not([src]) { min-height: 220px; }
+  figcaption { font: 13px/1.45 "Helvetica Neue", Arial, sans-serif; color: #6b6459; margin-top: 7px; }
+  .spacer { height: 68vh; }
+  blockquote { margin: 24px 0; padding-left: 16px; border-left: 3px solid #b9b09c; color: #43474e; }
+  @media print { html, body { background: #fff; } header.hero { padding: 0 0 14px; } article { max-width: none; padding: 0; } figure { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <p class="meta">Travel · Winter 2026</p>
+  <h1>Field Notes from a Slow Coast</h1>
+  <p class="standfirst">Four mornings on a shore where the tide decides the schedule, photographed with a phone and a lot of patience.</p>
+</header>
+<article>
+  <p>This page exists to exercise lazy loading. Every image below has no <code>src</code> until it comes near the viewport, so a converter that prints without scrolling gets four grey rectangles and a set of warnings.</p>
+
+  <div class="spacer"></div>
+
+  <h2>First light</h2>
+  <p>The first hour is the only hour with colour in it. After that the water turns to tin and stays that way until evening.</p>
+  <figure>
+    <img alt="Dawn over a low shoreline" width="800" height="500" loading="lazy" data-src="assets/photo-lazy.png">
+    <figcaption>Fig. 1 — the first morning, low water, long exposure.</figcaption>
+  </figure>
+
+  <div class="spacer"></div>
+
+  <h2>The second morning</h2>
+  <p>Nothing happens twice. The same shore at the same hour reads differently, mostly because of the wind.</p>
+  <figure>
+    <img alt="Shoreline with wind-driven ripples" width="800" height="500" loading="lazy" data-src="assets/photo-lazy.png">
+    <figcaption>Fig. 2 — ripples, second morning.</figcaption>
+  </figure>
+
+  <blockquote>“You can wait for a photograph or you can take the one the weather gives you.”</blockquote>
+
+  <div class="spacer"></div>
+
+  <h2>Third and fourth</h2>
+  <p>By the fourth morning the routine is: walk out, stand still, wait for the light to do something, walk back.</p>
+  <figure>
+    <img alt="Shoreline at midday" width="800" height="500" loading="lazy" data-src="assets/photo-lazy.png">
+    <figcaption>Fig. 3 — midday, flat light, no shadows.</figcaption>
+  </figure>
+
+  <figure>
+    <img alt="Shoreline at dusk" width="800" height="500" loading="lazy" data-src="assets/photo-lazy.png">
+    <figcaption>Fig. 4 — dusk, the last frame of the trip.</figcaption>
+  </figure>
+</article>
+<script>
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const img = entry.target;
+      const src = img.dataset.src;
+      if (!src) continue;
+      img.addEventListener("load", () => img.setAttribute("data-loaded", "true"), { once: true });
+      img.src = src;
+      observer.unobserve(img);
+    }
+  }, { rootMargin: "0px" });
+  for (const img of document.querySelectorAll("img[data-src]")) observer.observe(img);
+</script>
+</body>
+</html>

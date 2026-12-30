@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Engine } from "./engine.js";
 import { EngineError, isRetryableError } from "./errors.js";
 import type { SendInput } from "./send.js";
+import type { ConverterOptions, PagePreset } from "./converter/types.js";
 
 export interface ServerOptions {
   port: number;
@@ -46,6 +47,18 @@ const readJson = async <T>(request: IncomingMessage): Promise<T> => {
     throw new EngineError("INVALID_INPUT", "request body was not valid JSON");
   }
 };
+
+function conversionOptions(body: { page?: unknown; marginMm?: unknown; readerMode?: unknown; inspect?: unknown; timeoutMs?: unknown; allowHttpErrors?: unknown; waitForSelector?: unknown }): ConverterOptions {
+  const options: ConverterOptions = {};
+  if (typeof body.page === "string") options.page = body.page as PagePreset;
+  if (typeof body.marginMm === "number") options.marginMm = body.marginMm;
+  if (typeof body.readerMode === "boolean") options.readerMode = body.readerMode;
+  if (typeof body.inspect === "boolean") options.inspect = body.inspect;
+  if (typeof body.timeoutMs === "number") options.timeoutMs = body.timeoutMs;
+  if (typeof body.allowHttpErrors === "boolean") options.allowHttpErrors = body.allowHttpErrors;
+  if (typeof body.waitForSelector === "string") options.waitForSelector = body.waitForSelector;
+  return options;
+}
 
 export interface RunningServer {
   port: number;
@@ -101,10 +114,45 @@ export function createEngineServer(options: ServerOptions): Promise<RunningServe
         json(response, 200, { ok: true, outcome });
         return;
       }
+      if (request.method === "POST" && path === "/api/convert") {
+        const body = await readJson<{ url?: string; html?: string; path?: string; title?: string; page?: string; marginMm?: number; readerMode?: boolean; inspect?: boolean; timeoutMs?: number; allowHttpErrors?: boolean; waitForSelector?: string }>(request);
+        const conversion = conversionOptions(body);
+        const preview = await engine.preview({
+          source: "ui",
+          ...(body.path === undefined ? {} : { filePath: body.path }),
+          ...(body.title === undefined ? {} : { title: body.title }),
+          ...(body.url === undefined ? {} : { html: { kind: "url" as const, value: body.url } }),
+          ...(body.html === undefined ? {} : { html: { kind: "html" as const, value: body.html } }),
+          ...(Object.keys(conversion).length === 0 ? {} : { conversion }),
+        });
+        json(response, 200, { ok: true, preview: preview, pdfUrl: `/api/previews/${preview.previewId}/pdf` });
+        return;
+      }
+      const previewMatch = /^\/api\/previews\/([^/]+)\/pdf$/.exec(path);
+      if (request.method === "GET" && previewMatch !== null) {
+        const opened = engine.previewPdf(decodeURIComponent(previewMatch[1]!));
+        const bytes = readFileSync(opened.path);
+        response.writeHead(200, {
+          "Content-Type": "application/pdf",
+          "Content-Length": String(bytes.byteLength),
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+          "X-Remarkable-Cached": "1",
+        });
+        response.end(bytes);
+        return;
+      }
+      if (request.method === "GET" && path === "/api/previews") {
+        json(response, 200, { ok: true, previews: engine.previews() });
+        return;
+      }
       if (request.method === "POST" && path === "/api/send") {
-        const body = await readJson<{ path?: string; html?: string; url?: string; title?: string; folder?: string; idempotencyKey?: string }>(request);
+        const body = await readJson<{ path?: string; html?: string; url?: string; title?: string; folder?: string; idempotencyKey?: string; previewId?: string; conversion?: Record<string, unknown> }>(request);
+        const conversion = conversionOptions(body.conversion ?? {});
         const input: SendInput = {
           source: "ui",
+          ...(body.previewId === undefined ? {} : { previewId: body.previewId }),
+          ...(Object.keys(conversion).length === 0 ? {} : { conversion }),
           ...(body.path === undefined ? {} : { filePath: body.path }),
           ...(body.title === undefined ? {} : { title: body.title }),
           ...(body.folder === undefined ? {} : { folder: body.folder }),

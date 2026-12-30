@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { buildTextPdf, type PdfPageText } from "@remarkable/protocol";
 import { EngineError } from "../errors.js";
-import type { ConversionResult, ConverterInput, ConverterOptions, HtmlConverter } from "./types.js";
+import type { ConversionProvenance, ConversionResult, ConversionWarning, ConverterInput, ConverterOptions, HtmlConverter } from "./types.js";
 
 const decodeEntities = (value: string): string =>
   value
@@ -15,13 +15,14 @@ const decodeEntities = (value: string): string =>
 
 /**
  * Fixture-grade HTML to PDF: strip markup, keep block structure, paginate by
- * line budget. It exists so the send pipeline can be exercised end to end
- * without pretending to be the typography-accurate converter.
+ * line budget. Every engine test uses this one because it is deterministic and
+ * needs no browser; the Playwright converter is the production path.
  */
 export class TrivialHtmlConverter implements HtmlConverter {
   readonly name = "trivial-html@1";
 
   async convert(input: ConverterInput, options: ConverterOptions = {}): Promise<ConversionResult> {
+    const startedAt = Date.now();
     const html = await this.#load(input);
     const title = options.title ?? extractTitle(html) ?? "Untitled page";
     const blocks = htmlToBlocks(html);
@@ -39,14 +40,37 @@ export class TrivialHtmlConverter implements HtmlConverter {
     if (current.length > 0) pages.push({ heading, lines: current });
     if (pages.length === 0) pages.push({ heading: title, lines: ["(empty page)"] });
     const pdf = buildTextPdf({ title, pages });
+    const warnings: ConversionWarning[] = blocks.length === 0 ? [{ code: "LOW_TEXT", severity: "warn", message: "the page had no readable text" }] : [];
+    const finishedAt = Date.now();
+    const source = input.kind === "url" ? input.url : input.kind === "file" ? input.path : (input.sourceUrl ?? "inline-html");
+    const provenance: ConversionProvenance = {
+      converter: this.name,
+      input: input.kind,
+      source,
+      finalUrl: source,
+      sourceBytes: html.length,
+      sourceSha256: "",
+      title,
+      settings: {
+        page: { preset: options.page ?? "rm-2", widthMm: 0, heightMm: 0, widthCssPx: 0, heightCssPx: 0 },
+        marginMm: { topMm: 0, rightMm: 0, bottomMm: 0, leftMm: 0 },
+        viewportCss: { width: 0, height: 0 },
+        scale: 1,
+        readerMode: options.readerMode ?? false,
+        outline: false,
+        tagged: false,
+        network: "trivial",
+      },
+      warnings,
+      timings: { totalMs: finishedAt - startedAt },
+      pageCount: pages.length,
+      startedAt,
+      finishedAt,
+    };
     return {
       pdf,
-      meta: {
-        converter: this.name,
-        title,
-        source: input.kind === "url" ? input.url : input.kind === "file" ? input.path : (input.sourceUrl ?? "inline-html"),
-        settings: { pageSize: options.pageSize ?? "letter", lineBudget: 40 },
-      },
+      provenance,
+      meta: { converter: this.name, source, title, settings: { page: options.page ?? "rm-2", lineBudget: 40 } },
     };
   }
 

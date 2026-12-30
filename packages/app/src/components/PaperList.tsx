@@ -3,6 +3,7 @@ import type { JSX } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { LibraryItem } from "../types.js";
 import { SyncBadge } from "./Badges.js";
+import { WarningList } from "./ConversionWarnings.js";
 
 const relative = (at: number | null): string => {
   if (at === null) return "—";
@@ -72,6 +73,8 @@ export function PaperList({ items, selectedId, onSelect, query, emptyHint }: Pap
                     <span className="name-text">{item.name}</span>
                     {item.origin === "local" ? <span className="tag-local">local</span> : null}
                     {item.pdf.cached ? <span className="tag-cache" title="PDF bytes cached locally">cached</span> : null}
+                    {item.conversion !== null && item.conversion.warnings.length > 0 ? <WarningList warnings={item.conversion.warnings} compact /> : null}
+                    {item.conversion !== null ? <span className="tag-html" title={`Converted from ${item.conversion.source} at ${item.conversion.page}`}>html</span> : null}
                   </span>
                   <span className="col-kind">{item.kind}</span>
                   <span className="col-pages">{item.pages ?? "—"}</span>

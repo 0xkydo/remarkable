@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reading a Document Model: an Implementation Note</title>
+<style>
+  * { box-sizing: border-box; }
+  html { background: #fff; }
+  body {
+    margin: 0 auto; padding: 26px 30px 40px; max-width: 860px;
+    font: 16px/1.6 -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #1b1f24; background: #fff;
+  }
+  header.doc { border-bottom: 2px solid #1b1f24; padding-bottom: 12px; margin-bottom: 20px; }
+  .kicker { font: 600 11px/1.2 "SF Mono", Menlo, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #7a4a12; margin: 0 0 8px; }
+  h1 { font-size: 27px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .meta { font: 12px/1.4 "SF Mono", Menlo, monospace; color: #5c6673; }
+  h2 { font-size: 19px; margin: 26px 0 8px; }
+  p { margin: 0 0 12px; }
+  code { font: 13.5px/1.4 "SF Mono", Menlo, monospace; background: #f2f3f5; border-radius: 3px; padding: 1px 4px; }
+  pre { margin: 10px 0 16px; border-radius: 6px; background: #fbfbfc; border: 1px solid #e3e6ea; }
+  pre code { display: block; padding: 12px 14px; background: none; font-size: 12.5px; line-height: 1.55; overflow-x: auto; white-space: pre; }
+  pre.wrap code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tok-kw { color: #a626a4; }
+  .tok-str { color: #1f7a34; }
+  .tok-fn { color: #1b5fa8; }
+  .tok-ty { color: #8a5a00; }
+  .tok-num { color: #b03030; }
+  .tok-com { color: #6b7280; font-style: italic; }
+  .tok-punc { color: #4b5563; }
+  .ln { color: #b6bcc6; user-select: none; display: inline-block; width: 2.2em; text-align: right; margin-right: 1em; }
+  .callout { border-left: 3px solid #7a4a12; background: #fdf8ef; padding: 10px 14px; margin: 16px 0; font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0 18px; }
+  th, td { border-bottom: 1px solid #e3e6ea; padding: 6px 8px; text-align: left; }
+  th { font-family: "SF Mono", Menlo, monospace; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #5c6673; }
+  a { color: #1b5fa8; }
+  @media print {
+    body { max-width: none; padding: 0; }
+    pre { break-inside: avoid; }
+    h2 { break-after: avoid; }
+    .tok-kw, .tok-str { -webkit-print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<header class="doc">
+  <p class="kicker">Implementation note</p>
+  <h1>Reading a Document Model</h1>
+  <p class="meta">remarkable/engine · document-model.md · rev 4</p>
+</header>
+
+<p>The document model is the boundary between conversion and sync. A converter produces a PDF and a description of it; the library stores both; sync treats the PDF like any other file. Keeping that boundary narrow is what lets one engine serve the app, the CLI, and three different agents.</p>
+
+<h2>State machine</h2>
+<p>Every item moves through the same six states. Only the transitions marked <em>terminal</em> stop retrying, and only <code>on-device</code> is a claim about the tablet itself.</p>
+
+<pre><code><span class="ln">1</span><span class="tok-kw">export type</span> <span class="tok-ty">ItemState</span> <span class="tok-punc">=</span>
+<span class="ln">2</span>  <span class="tok-punc">|</span> <span class="tok-str">"local"</span>        <span class="tok-com">// readable, hash pending</span>
+<span class="ln">3</span>  <span class="tok-punc">|</span> <span class="tok-str">"uploading"</span>    <span class="tok-com">// original bytes in flight</span>
+<span class="ln">4</span>  <span class="tok-punc">|</span> <span class="tok-str">"in-cloud"</span>     <span class="tok-com">// committed, root visible</span>
+<span class="ln">5</span>  <span class="tok-punc">|</span> <span class="tok-str">"pending-device"</span>
+<span class="ln">6</span>  <span class="tok-punc">|</span> <span class="tok-str">"on-device"</span>    <span class="tok-com">// terminal</span>
+<span class="ln">7</span>  <span class="tok-punc">|</span> <span class="tok-str">"failed"</span><span class="tok-punc">;</span>      <span class="tok-com">// terminal until retried</span>
+<span class="ln">8</span>
+<span class="ln">9</span><span class="tok-kw">export function</span> <span class="tok-fn">transition</span><span class="tok-punc">(</span>
+<span class="ln">10</span>  <span class="tok-kw">from</span><span class="tok-punc">:</span> <span class="tok-ty">ItemState</span><span class="tok-punc">,</span>
+<span class="ln">11</span>  <span class="tok-kw">event</span><span class="tok-punc">:</span> <span class="tok-ty">EngineEvent</span><span class="tok-punc">,</span>
+<span class="ln">12</span><span class="tok-punc">):</span> <span class="tok-ty">ItemState</span> <span class="tok-punc">{</span>
+<span class="ln">13</span>  <span class="tok-kw">switch</span> <span class="tok-punc">(</span><span class="tok-kw">from</span><span class="tok-punc">)</span> <span class="tok-punc">{</span>
+<span class="ln">14</span>    <span class="tok-kw">case</span> <span class="tok-str">"local"</span><span class="tok-punc">:</span>
+<span class="ln">15</span>      <span class="tok-kw">return</span> <span class="tok-kw">event</span><span class="tok-punc">.</span>type <span class="tok-punc">===</span> <span class="tok-str">"hash-ready"</span> <span class="tok-punc">?</span> <span class="tok-str">"uploading"</span> <span class="tok-punc">:</span> <span class="tok-str">"local"</span><span class="tok-punc">;</span>
+<span class="ln">16</span>    <span class="tok-kw">case</span> <span class="tok-str">"uploading"</span><span class="tok-punc">:</span>
+<span class="ln">17</span>      <span class="tok-kw">return</span> <span class="tok-kw">event</span><span class="tok-punc">.</span>type <span class="tok-punc">===</span> <span class="tok-str">"commit-ok"</span> <span class="tok-punc">?</span> <span class="tok-str">"in-cloud"</span> <span class="tok-punc">:</span> <span class="tok-str">"failed"</span><span class="tok-punc">;</span>
+<span class="ln">18</span>    <span class="tok-kw">case</span> <span class="tok-str">"in-cloud"</span><span class="tok-punc">:</span>
+<span class="ln">19</span>      <span class="tok-kw">return</span> <span class="tok-kw">event</span><span class="tok-punc">.</span>type <span class="tok-punc">===</span> <span class="tok-str">"device-ack"</span> <span class="tok-punc">?</span> <span class="tok-str">"on-device"</span> <span class="tok-punc">:</span> <span class="tok-str">"pending-device"</span><span class="tok-punc">;</span>
+<span class="ln">20</span>    <span class="tok-kw">default</span><span class="tok-punc">:</span>
+<span class="ln">21</span>      <span class="tok-kw">return</span> <span class="tok-kw">from</span><span class="tok-punc">;</span>
+<span class="ln">22</span>  <span class="tok-punc">}</span>
+<span class="ln">23</span><span class="tok-punc">}</span></code></pre>
+
+<div class="callout">The model never infers <code>on-device</code> from root visibility. A root commit proves <em>in-cloud</em>; device arrival is a separate evidence channel.</div>
+
+<h2>Retry policy</h2>
+<p>Transient failures retry with jittered backoff; a failed hash or a 409 on the commit is not transient. The table below is the whole policy.</p>
+
+<table>
+  <thead><tr><th>Failure</th><th>Retry</th><th>Backoff</th><th>Terminal</th></tr></thead>
+  <tbody>
+    <tr><td>socket reset</td><td>yes</td><td>250 ms · 2× · jitter</td><td>after 6</td></tr>
+    <tr><td>HTTP 429</td><td>yes</td><td>retry-after, else 1 s</td><td>after 8</td></tr>
+    <tr><td>HTTP 409 commit</td><td>re-read root</td><td>none</td><td>after 3</td></tr>
+    <tr><td>hash mismatch</td><td>no</td><td>—</td><td>immediately</td></tr>
+  </tbody>
+</table>
+
+<h2>Long lines</h2>
+<p>An unwrapped source line is useful for testing: it must be clipped and reported rather than silently shrunk. This one is deliberately longer than any page box the engine supports:</p>
+
+<pre class="wrap"><code><span class="tok-kw">const</span> url <span class="tok-punc">=</span> <span class="tok-str">"https://cloud.example.com/doc/v3/root?generation=18446744073709551615&contentHash=8b1a9953c4611296a827abf8c47804d7e6e6b2a6c5f1d0e9b8a7c6d5e4f3a2b1"</span><span class="tok-punc">;</span></code></pre>
+
+<pre><code><span class="tok-kw">const</span> unwrapped <span class="tok-punc">=</span> <span class="tok-str">"https://cloud.example.com/doc/v3/root?generation=18446744073709551615&contentHash=8b1a9953c4611296a827abf8c47804d7e6e6b2a6c5f1d0e9b8a7c6d5e4f3a2b1"</span><span class="tok-punc">;</span></code></pre>
+
+<h2>Why a shared engine</h2>
+<p>Three callers — the app, the CLI, and agent skills — read the same state machine, so the definition of <code>in-cloud</code> cannot drift between them. The converter is the one part that is allowed to be slow and heavy, because it runs once per document and produces a file that is then just a file. See <a href="https://example.org/engine">the engine notes</a> for the sync half of this document.</p>
+</body>
+</html>

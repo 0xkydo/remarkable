@@ -1,0 +1,29 @@
+{
+  "name": "@remarkable/convert",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Deterministic HTML to PDF conversion for REMARKABLE (Playwright/Chromium)",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --exclude tests/corpus.test.ts",
+    "test:corpus": "vitest run tests/corpus.test.ts",
+    "fixtures:long": "node fixtures/generate-long.mjs"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^5.0.375",
+    "playwright": "^1.56.0"
+  },
+  "devDependencies": {
+    "katex": "^0.16.47"
+  }
+}

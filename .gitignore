@@ -17,3 +17,5 @@ fixtures/generated/
 apps/desktop/src-tauri/icons/android/
 apps/desktop/src-tauri/icons/ios/
 .capy-managed.json
+packages/convert/out/
+packages/convert/fixtures/generated/

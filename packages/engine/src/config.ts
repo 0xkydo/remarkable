@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import type { PagePreset } from "./converter/types.js";
 
 /**
  * Hostnames, token lifetimes, poll intervals and concurrency are configuration,
@@ -34,6 +35,12 @@ export interface Tunables {
   uploadRetry: { attempts: number; baseDelayMs: number; maxDelayMs: number };
   /** what this client writes; production currently rejects new schema-3 roots */
   writeSchemaVersion: 4;
+  /** parallel HTML→PDF conversions; Chromium printing is CPU bound */
+  conversionConcurrency: number;
+  /** hard budget for one conversion, browser launch included */
+  conversionTimeoutMs: number;
+  /** device-native page box used when a caller does not pick one */
+  conversionDefaultPage: PagePreset;
 }
 
 export const DEFAULT_TUNABLES: Tunables = {
@@ -45,6 +52,9 @@ export const DEFAULT_TUNABLES: Tunables = {
   tokenRefreshMarginSeconds: 300,
   uploadRetry: { attempts: 4, baseDelayMs: 250, maxDelayMs: 4_000 },
   writeSchemaVersion: 4,
+  conversionConcurrency: 2,
+  conversionTimeoutMs: 45_000,
+  conversionDefaultPage: "rm-2",
 };
 
 export interface FixtureConfig {
@@ -75,7 +85,6 @@ export interface EngineConfig {
   http?: HttpConfig;
   tunables: Tunables;
   /** where converted HTML PDFs are kept for inspection */
-  convertedDir: string;
 }
 
 export interface ConfigOverrides {
@@ -121,6 +130,9 @@ export function resolveConfig(overrides: ConfigOverrides = {}): EngineConfig {
     pollIntervalMs: overrides.pollIntervalMs ?? numberFrom(env["REMARKABLE_POLL_INTERVAL_MS"], DEFAULT_TUNABLES.pollIntervalMs),
     commitAttempts: overrides.commitAttempts ?? numberFrom(env["REMARKABLE_COMMIT_ATTEMPTS"], DEFAULT_TUNABLES.commitAttempts),
     userTokenTtlSeconds: numberFrom(env["REMARKABLE_TOKEN_TTL_SECONDS"], DEFAULT_TUNABLES.userTokenTtlSeconds),
+    conversionConcurrency: numberFrom(env["REMARKABLE_CONVERSION_CONCURRENCY"], DEFAULT_TUNABLES.conversionConcurrency),
+    conversionTimeoutMs: numberFrom(env["REMARKABLE_CONVERSION_TIMEOUT_MS"], DEFAULT_TUNABLES.conversionTimeoutMs),
+    conversionDefaultPage: isPagePreset(env["REMARKABLE_CONVERSION_PAGE"]) ? (env["REMARKABLE_CONVERSION_PAGE"] as PagePreset) : DEFAULT_TUNABLES.conversionDefaultPage,
   };
 
   const fixtureDir = expandHome(overrides.fixtureDir ?? env["REMARKABLE_FIXTURE_CLOUD"] ?? join(home, "demo-cloud"));
@@ -142,7 +154,6 @@ export function resolveConfig(overrides: ConfigOverrides = {}): EngineConfig {
     mode,
     accountId,
     tunables,
-    convertedDir: join(home, "converted"),
     ...(mode === "fixture"
       ? {
           fixture: {
@@ -157,11 +168,18 @@ export function resolveConfig(overrides: ConfigOverrides = {}): EngineConfig {
   };
 }
 
+const PAGE_PRESETS: readonly string[] = ["rm-2", "a4", "letter", "rm-paper-pro"];
+
+export function isPagePreset(value: unknown): value is PagePreset {
+  return typeof value === "string" && PAGE_PRESETS.includes(value);
+}
+
 export function describeTunables(tunables: Tunables): string {
   return [
     `cold concurrency ${tunables.coldConcurrency}`,
     `poll ${tunables.pollIntervalMs}ms`,
     `commit attempts ${tunables.commitAttempts}`,
     `token ttl hint ${tunables.userTokenTtlSeconds}s`,
+    `conversions ${tunables.conversionConcurrency} at a time (${tunables.conversionDefaultPage})`,
   ].join(", ");
 }

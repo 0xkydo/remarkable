@@ -38,6 +38,26 @@ does not yet read or write the keychain. That is the first item of the follow-up
 - Cache writes are temp-file + rename, so a crash cannot leave a partially written PDF that later
   verifies as valid HTML/PDF bytes; every read is re-verified against its hash before use.
 
+## HTML conversion surface
+
+Converting a URL means fetching it, printing it and sending the result to the user's tablet, so the
+converter is treated as a network client with a hostile input:
+
+- The browser runs headless with JavaScript on (pages need it) and no persistence: a fresh context per
+  conversion, no cookies, no profile directory, nothing carried between documents.
+- Requests to private network ranges are blocked unless the page itself was loaded from that same host, so a
+  public page cannot probe `192.168.0.1`, `localhost` services or the engine's own loopback API.
+- Credentials, query strings and fragments are stripped from every URL the converter records or reports
+  (`redactUrl`), so a stored source is safe to show in a log, a screenshot or the UI.
+- `5xx`/`4xx` pages fail the conversion by default (`--allow-http-errors` to print them), so an error page is
+  not silently filed as a paper.
+- A conversion deadline (`conversionTimeoutMs`, default 45 s) kills pages that never settle; the temp
+  profile is removed on close.
+- Converted PDFs live in the same content-addressed cache as anything else (kind `converted`) and are
+  verified by hash on read. Nothing about the page is uploaded beyond the PDF the user inspected.
+- Python is used only to check renders in tests (`pypdfium2`); it is not a runtime dependency and no page
+  content reaches it outside a local test run.
+
 ## Writes to the cloud
 
 This slice never mutates a real account. When it does, the guardrails are already in place:
@@ -51,8 +71,10 @@ This slice never mutates a real account. When it does, the guardrails are alread
 
 ## Third-party licences
 
-Runtime: React, React DOM, Vite, `@tanstack/react-virtual`, `pdfjs-dist` (Apache-2.0) and Tauri 2
-(MIT/Apache-2.0). Protocol references read for encoding details: `rmapi-js` (MIT) and `rmcloud-go` (MIT).
+Runtime: React, React DOM, Vite, `@tanstack/react-virtual`, `pdfjs-dist` (Apache-2.0), Tauri 2
+(MIT/Apache-2.0) and Playwright (Apache-2.0) driving Chromium (BSD-style) for HTML → PDF. The vendored
+converter in `packages/convert` is MIT, adapted from the HTML→PDF handoff; its `PROVENANCE.md` records the
+source and what changed. Protocol references read for encoding details: `rmapi-js` (MIT) and `rmcloud-go` (MIT).
 `rmapi` is AGPL-3.0 and was used as a behavioural reference only — no code copied, no binary wrapped.
 See [NOTICE](../NOTICE).
 

@@ -17,8 +17,9 @@ import { EngineError, asEngineError } from "./errors.js";
 import type { BlobStore } from "./blobs.js";
 import type { ItemRow, OpRow, Store } from "./store.js";
 import type { CloudTransport } from "./transport/types.js";
-import type { HtmlConverter } from "./converter/types.js";
+import type { ConversionProvenance, ConversionResult, ConverterInput, ConverterOptions, HtmlConverter } from "./converter/types.js";
 import { LostResponseError } from "./transport/fixture.js";
+import { newDocumentId as newId } from "@remarkable/protocol";
 import { isSchemaSupported } from "@remarkable/protocol";
 
 export interface SendInput {
@@ -31,6 +32,10 @@ export interface SendInput {
   folder?: string;
   source: "cli" | "ui" | "test";
   idempotencyKey?: string;
+  /** HTML conversion knobs (page box, margins, reader mode, timeouts) */
+  conversion?: ConverterOptions;
+  /** send a PDF that was converted and inspected earlier, without converting again */
+  previewId?: string;
 }
 
 export interface PlanChild {
@@ -52,6 +57,7 @@ export interface SendPlan {
   itemIndexHash: string;
   converter: string | null;
   sourceRef: string | null;
+  conversion: ConversionProvenance | null;
 }
 
 export interface SendDeps {
@@ -82,18 +88,22 @@ export class SendService {
     if (existing !== undefined) return { op: existing, reused: true, converted: existing.item_index_hash !== null && existing.plan_json.includes('"converter":null') === false };
 
     const folder = this.#resolveFolder(input.folder);
-    const resolved = await this.#resolvePdf(input);
-    const pdfHash = this.deps.blobs.put(resolved.pdf, "pdf", undefined, now);
-    const planSource = input.html === undefined ? (input.filePath ?? "bytes") : `${input.html.kind}:${input.html.value}`;
+    const resolved =
+      input.previewId === undefined
+        ? await this.#resolvePdf(input)
+        : this.#resolvePreview(input.previewId);
+    const pdfHash = resolved.pdfHash ?? this.deps.blobs.put(resolved.pdf!, "pdf", undefined, now);
+    const planSource = resolved.provenance?.source ?? (input.html === undefined ? (input.filePath ?? "bytes") : `${input.html.kind}:${input.html.value}`);
     const title = (input.title ?? resolved.title ?? "Untitled").trim() || "Untitled";
+    const provenance = resolved.provenance ?? null;
     const docUuid = newDocumentId();
-    const pageCount = Math.max(1, countPdfPages(resolved.pdf));
+    const pageCount = Math.max(1, resolved.pageCount ?? countPdfPages(resolved.pdf!));
     const pageIds = Array.from({ length: pageCount }, () => newDocumentId());
     const blobs = buildPdfDocumentBlobs({
       visibleName: title,
       parent: folder.uuid,
       pageCount,
-      sizeInBytes: resolved.pdf.byteLength,
+      sizeInBytes: resolved.size ?? resolved.pdf!.byteLength,
       createdTime: now,
       documentId: docUuid,
       pages: pageIds,
@@ -106,7 +116,7 @@ export class SendService {
       { hash: contentHash, fileName: `${docUuid}.content`, kind: "content", size: blobs.content.byteLength },
       { hash: metaHash, fileName: `${docUuid}.metadata`, kind: "metadata", size: blobs.metadata.byteLength },
       { hash: pagedataHash, fileName: `${docUuid}.pagedata`, kind: "pagedata", size: blobs.pagedata.byteLength },
-      { hash: pdfHash, fileName: `${docUuid}.pdf`, kind: "pdf", size: resolved.pdf.byteLength },
+      { hash: pdfHash, fileName: `${docUuid}.pdf`, kind: "pdf", size: resolved.size ?? resolved.pdf!.byteLength },
     ];
     const itemIndex = serializeItemIndex(
       docUuid,
@@ -117,13 +127,14 @@ export class SendService {
       parent: folder.uuid,
       title,
       pdfHash,
-      pdfSize: resolved.pdf.byteLength,
+      pdfSize: resolved.size ?? resolved.pdf!.byteLength,
       pageCount,
       createdTime: now,
       children,
       itemIndexHash: itemIndex.hash,
       converter: resolved.converter,
       sourceRef: planSource,
+      conversion: provenance,
     };
 
     const itemRow: ItemRow = {
@@ -134,7 +145,7 @@ export class SendService {
       item_type: "DocumentType",
       file_type: "pdf",
       page_count: pageCount,
-      size_bytes: resolved.pdf.byteLength,
+      size_bytes: resolved.size ?? resolved.pdf!.byteLength,
       modified_at: now,
       created_at: now,
       deleted: 0,
@@ -143,7 +154,7 @@ export class SendService {
       content_hash: contentHash,
       item_index_hash: itemIndex.hash,
       pdf_hash: pdfHash,
-      pdf_size: resolved.pdf.byteLength,
+      pdf_size: resolved.size ?? resolved.pdf!.byteLength,
       metadata_json: Buffer.from(blobs.metadata).toString("utf8"),
       content_json: Buffer.from(blobs.content).toString("utf8"),
       unknown_json: JSON.stringify({ createdByThisClient: true }),
@@ -151,6 +162,7 @@ export class SendService {
       synced_at: null,
       pdf_cached_at: now,
       origin: "local",
+      conversion_json: provenance === null ? null : JSON.stringify(provenance),
     };
 
     const op: OpRow = {
@@ -167,7 +179,7 @@ export class SendService {
       last_error_code: null,
       retryable: 0,
       pdf_hash: pdfHash,
-      pdf_size: resolved.pdf.byteLength,
+      pdf_size: resolved.size ?? resolved.pdf!.byteLength,
       item_index_hash: itemIndex.hash,
       plan_json: JSON.stringify(plan),
       cloud_generation: null,
@@ -178,12 +190,23 @@ export class SendService {
       verified_at: null,
       device_verified_at: null,
       idempotency_key: idempotencyKey,
+      conversion_json: provenance === null ? null : JSON.stringify(provenance),
     };
 
     this.deps.store.transaction(() => {
       this.deps.store.upsertItem(itemRow);
       this.deps.store.insertOp(op);
-      this.deps.store.logEvent(this.deps.accountId, "op.created", { opId: op.op_id, docUuid, data: { title, folder: folder.name, bytes: resolved.pdf.byteLength, converter: resolved.converter } });
+      this.deps.store.logEvent(this.deps.accountId, "op.created", {
+        opId: op.op_id,
+        docUuid,
+        data: {
+          title,
+          folder: folder.name,
+          bytes: resolved.size ?? resolved.pdf!.byteLength,
+          converter: resolved.converter,
+          warnings: provenance?.warnings.map((warning) => warning.code) ?? [],
+        },
+      });
     });
 
     return { op, reused: false, converted: resolved.converter !== null };
@@ -494,7 +517,7 @@ export class SendService {
     throw new EngineError("FOLDER_NOT_FOUND", `no folder named '${folder}'`, { details: { folders: known } });
   }
 
-  async #resolvePdf(input: SendInput): Promise<{ pdf: Uint8Array; title?: string; converter: string | null; documentMetadata?: Record<string, unknown> }> {
+  async #resolvePdf(input: SendInput): Promise<ResolvedPdf> {
     if (input.bytes !== undefined) {
       return { pdf: input.bytes, ...(input.title === undefined ? {} : { title: input.title }), converter: null };
     }
@@ -510,19 +533,122 @@ export class SendService {
         return { pdf: bytes, ...(input.title === undefined ? { title: name.replace(/\.pdf$/i, "") } : { title: input.title }), converter: null };
       }
       if (/\.html?$/i.test(name)) {
-        const conversion = await this.deps.converter.convert({ kind: "file", path: input.filePath });
-        return { pdf: conversion.pdf, title: input.title ?? conversion.meta.title ?? name.replace(/\.html?$/i, ""), converter: conversion.meta.converter, documentMetadata: { source: conversion.meta.source } };
+        const conversion = await this.deps.converter.convert({ kind: "file", path: input.filePath }, input.conversion);
+        return this.#fromConversion(conversion, input, name.replace(/\.html?$/i, ""));
       }
       throw new EngineError("INVALID_INPUT", `${name} is neither a PDF nor an HTML file`);
     }
     if (input.html !== undefined) {
-      const conversion = await this.deps.converter.convert(
-        input.html.kind === "url" ? { kind: "url", url: input.html.value } : input.html.kind === "file" ? { kind: "file", path: input.html.value } : { kind: "html", html: input.html.value },
-      );
-      return { pdf: conversion.pdf, title: input.title ?? conversion.meta.title, converter: conversion.meta.converter, documentMetadata: { source: conversion.meta.source } };
+      const source: ConverterInput =
+        input.html.kind === "url"
+          ? { kind: "url", url: input.html.value }
+          : input.html.kind === "file"
+            ? { kind: "file", path: input.html.value }
+            : { kind: "html", html: input.html.value };
+      const conversion = await this.deps.converter.convert(source, input.conversion);
+      return this.#fromConversion(conversion, input);
     }
-    throw new EngineError("INVALID_INPUT", "send needs a file path, bytes, or an HTML source");
+    throw new EngineError("INVALID_INPUT", "send needs a file path, bytes, an HTML source, or a preview id");
   }
+
+  /**
+   * Conversion output joins the ordinary PDF path here. The only additions are
+   * provenance (for the reader and the CLI) and a compact summary inside the
+   * document metadata that the tablet will also receive.
+   */
+  #fromConversion(conversion: ConversionResult, input: SendInput, fallbackTitle?: string): ResolvedPdf {
+    const provenance = conversion.provenance;
+    const warnings = provenance.warnings.map((warning) => warning.code);
+    return {
+      pdf: conversion.pdf,
+      title: input.title ?? (conversion.meta.title ?? fallbackTitle),
+      converter: conversion.meta.converter,
+      provenance,
+      pageCount: provenance.pageCount ?? undefined,
+      documentMetadata: {
+        source: provenance.source,
+        converter: provenance.converter,
+        page: provenance.settings.page.preset,
+        convertedAt: new Date(provenance.finishedAt).toISOString(),
+        ...(warnings.length === 0 ? {} : { conversionWarnings: warnings }),
+      },
+    };
+  }
+
+  /** A preview was converted and inspected by the UI; reuse its exact bytes. */
+  #resolvePreview(previewId: string): ResolvedPdf {
+    const preview = this.deps.store.getPreview(previewId, this.deps.accountId);
+    if (preview === undefined) throw new EngineError("NOT_FOUND", `conversion preview ${previewId} is not available (it may have expired)`);
+    const provenance = JSON.parse(preview.provenance_json) as ConversionProvenance;
+    return {
+      pdf: this.deps.blobs.get(preview.pdf_hash),
+      pdfHash: preview.pdf_hash,
+      title: preview.title,
+      converter: provenance.converter,
+      provenance,
+      ...(preview.page_count === null ? {} : { pageCount: preview.page_count }),
+      documentMetadata: { source: provenance.source, converter: provenance.converter, page: provenance.settings.page.preset },
+    };
+  }
+
+  /**
+   * Convert without sending, keep the PDF locally for inspection, and return
+   * the diagnostics so a human can decide before the document is uploaded.
+   */
+  async convertForPreview(input: SendInput & { title?: string }): Promise<PreviewView> {
+    const resolved = await this.#resolvePdf(input);
+    if (resolved.provenance === undefined) {
+      throw new EngineError("INVALID_INPUT", "preview needs an HTML source, not a PDF");
+    }
+    const provenance = resolved.provenance ?? null;
+    const pdfHash = this.deps.blobs.put(resolved.pdf!, "converted", undefined, this.deps.now());
+    const id = `prev_${newId()}`;
+    const title = (input.title ?? resolved.title ?? provenance.title ?? "Untitled").trim() || "Untitled";
+    this.deps.store.savePreview({
+      id,
+      accountId: this.deps.accountId,
+      createdAt: this.deps.now(),
+      pdfHash,
+      pageCount: provenance.pageCount,
+      title,
+      source: provenance.source,
+      provenanceJson: JSON.stringify(provenance),
+      warningsJson: JSON.stringify(provenance.warnings),
+    });
+    this.deps.store.logEvent(this.deps.accountId, "convert.preview", {
+      data: { previewId: id, source: provenance.source, warnings: provenance.warnings.map((warning) => warning.code) },
+    });
+    return {
+      previewId: id,
+      pdfHash,
+      pageCount: provenance.pageCount,
+      bytes: resolved.pdf!.byteLength,
+      title,
+      provenance,
+      warnings: provenance.warnings,
+    };
+  }
+}
+
+export interface PreviewView {
+  previewId: string;
+  pdfHash: string;
+  pageCount: number | null;
+  bytes: number;
+  title: string;
+  provenance: ConversionProvenance;
+  warnings: ConversionProvenance["warnings"];
+}
+
+interface ResolvedPdf {
+  pdf?: Uint8Array;
+  pdfHash?: string;
+  size?: number;
+  pageCount?: number;
+  title?: string;
+  converter: string | null;
+  provenance?: ConversionProvenance;
+  documentMetadata?: Record<string, unknown>;
 }
 
 const serializeRootIndexSafe = (entries: readonly IndexEntry[]): { bytes: Uint8Array; hash: string } => {

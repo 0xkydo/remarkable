@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Print Stylesheet: Two Columns, Real Punctuation</title>
+<style>
+  :root { --ink: #101318; --rule: #c9ced7; --accent: #1f4e79; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background: #f4f5f7; }
+  .chrome { background: var(--ink); color: #e8e6df; padding: 14px 24px; font: 12px/1.3 "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; display: flex; justify-content: space-between; }
+  .wrap { max-width: 1080px; margin: 0 auto; background: #fff; padding: 30px 34px 50px; box-shadow: 0 1px 0 #dfe3e8; }
+  h1 { font-size: 30px; line-height: 1.16; margin: 0 0 8px; }
+  .sub { font-size: 17px; color: #414751; margin: 0 0 18px; }
+  .byline { font: 12px/1.4 "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #6a7280; border-bottom: 2px solid var(--ink); padding-bottom: 14px; margin-bottom: 20px; }
+  .article { column-count: 2; column-gap: 9mm; column-rule: 0.5pt solid #e2e5ea; }
+  .article p { margin: 0 0 9pt; text-align: justify; hyphens: auto; }
+  .article h2 { font-size: 15pt; margin: 10pt 0 5pt; break-after: avoid; column-span: none; }
+  .article figure { margin: 0 0 10pt; break-inside: avoid; }
+  .article figure img { width: 100%; height: auto; display: block; border: 0.5pt solid #d5d9e0; }
+  .article figcaption { font: 8.5pt/1.35 "Helvetica Neue", Arial, sans-serif; color: #545c68; margin-top: 3pt; }
+  .article .pull { border-left: 2pt solid var(--accent); padding: 2pt 0 2pt 8pt; margin: 0 0 10pt; font-size: 10.5pt; font-style: italic; break-inside: avoid; }
+  .article table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin: 0 0 10pt; break-inside: avoid; }
+  .article th, .article td { border-bottom: 0.5pt solid #d5d9e0; padding: 2.5pt 3pt; text-align: left; }
+  .sidebar { border: 1px solid #dfe3e8; padding: 14px 16px; margin-top: 26px; font-size: 13.5px; color: #414751; }
+  .sidebar h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
+  a { color: var(--accent); }
+  @media print {
+    @page { size: A4; margin: 17mm 14mm 20mm; }
+    body { background: #fff; font-family: "Times New Roman", Times, serif; font-size: 9.8pt; line-height: 1.36; }
+    .chrome, .sidebar { display: none; }
+    .wrap { max-width: none; padding: 0; box-shadow: none; }
+    h1 { font-size: 20pt; }
+    .sub { font-size: 11pt; }
+    .byline { font-size: 8pt; }
+    .article { column-count: 2; column-gap: 8mm; }
+    .article h2 { font-size: 11pt; }
+    a { color: var(--ink); text-decoration: none; }
+    a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 7.5pt; color: #666; word-break: break-all; }
+  }
+</style>
+</head>
+<body>
+<div class="chrome"><span>Reading Systems Review</span><span>Issue 12 · print layout</span></div>
+<div class="wrap">
+  <h1>Print Stylesheet: Two Columns, Real Punctuation</h1>
+  <p class="sub">A fixture whose screen layout and print layout are deliberately different — the way a real journal page behaves.</p>
+  <p class="byline">Editorial · 30 December 2026 · 6 min read</p>
+  <div class="article">
+    <p>The page you are looking at has two layouts. On a screen it is a single wide column with a dark masthead and a sidebar of links. On paper it is two narrow columns of justified 9.8&nbsp;pt type, with the masthead and sidebar gone, and the links expanded in parentheses so a printed reader can still follow them.</p>
+    <p>A converter cannot test this fidelity by screenshotting the <a href="https://example.org/print">screen stylesheet</a>. It has to print under print media, at the final page width, and then look at what actually landed on the page. That is the entire point of this fixture.</p>
+    <h2>Why print media matters</h2>
+    <p>Most of the differences between these two layouts live inside a single media query: columns, font family, font size, and the visibility of two large blocks. Printing the screen layout would produce a document nobody asked for, twice as long and half as readable.</p>
+    <figure>
+      <img src="assets/figure-raster.png" alt="Two page faces shown side by side" width="1400" height="560">
+      <figcaption><b>Figure 1.</b> A rasterized spread from the production pipeline. Figures keep their captions because both live in one break-inside: avoid block.</figcaption>
+    </figure>
+    <p>Columns are the interesting failure mode. Chromium paginates a multi-column box by fragmenting it across pages, and an element with <code>break-inside: avoid</code> inside a column can push the whole column to the next fragment. When that happens the previous page keeps a ragged, half-filled column — visible immediately in a render.</p>
+    <h2>What to check</h2>
+    <p>Three things are worth asserting on a fixture like this one: that the column count is two on the printed page, that no column is empty, and that the figures stayed with their captions. The first two are measurable from a rasterized page; the third needs the caption's text found near the figure's vertical position.</p>
+    <div class="pull">A page break that separates a caption from its figure is a defect, not a stylistic preference.</div>
+    <table>
+      <thead><tr><th>Check</th><th>Screen</th><th>Print</th></tr></thead>
+      <tbody>
+        <tr><td>columns</td><td>1</td><td>2</td></tr>
+        <tr><td>masthead</td><td>visible</td><td>hidden</td></tr>
+        <tr><td>link targets</td><td>tappable</td><td>printed</td></tr>
+      </tbody>
+    </table>
+    <h2>Punctuation is part of it</h2>
+    <p>Em dashes — like this one — and hair spaces, ligatures (office, affluent, waffle), and the ellipsis … all survive only if the font actually carries them and the PDF embeds it. A font substitution shows up as a missing glyph box, which is easy to miss on a screen and impossible to miss on paper.</p>
+    <p>Test text: “quotes”, ‘single’, œ, æ, ß, №, ™, ©, ±, ÷, ×, µ, Ω, →, ←, ↔.</p>
+    <h2>Repetition</h2>
+    <p>To force more than one page, this section repeats itself the way a real article would not. The repetition is the point: the second page has to start with a column that is not mid-sentence where possible, and the running footer has to be the only thing the pipeline adds.</p>
+    <p>The second page of this fixture exists to check that the column rule continues, that justified text does not develop rivers, and that a figure placed near a fragment boundary either moves whole or breaks visibly rather than silently losing its lower half.</p>
+    <p>If the converter is working, the printed document is shorter than the screen document, denser than the screen document, and never wider than the page box. If it is not working, one of those three statements is false and the render will show it.</p>
+    <h2>The running footer</h2>
+    <p>A journal page repeats a folio on every page. Chromium cannot synthesise one from CSS, because <code>@page</code> margin boxes are not implemented; the pipeline therefore adds an optional footer template with a page number. Turning it off is one flag, and the default is off so the document looks like its source.</p>
+    <p>Everything on this page is ordinary text: no images beyond the one figure, no scripts, no webfonts. That makes it the cleanest fixture in the corpus for measuring pagination alone, without the confound of network state.</p>
+    <p>The remaining paragraphs exist to push the document past one page, so that the second page can be inspected for a continued column rule, a page number in the footer, and a heading that did not get orphaned at the bottom of the first page.</p>
+    <p>Column fragmentation across a page boundary is the hardest part of print layout to get right, and the easiest to notice when it is wrong: a half-empty column, a caption on the wrong page, or a table split between two folios with no repeated header row.</p>
+    <p>With enough text, the page box eventually has to break. When it does, the second page should begin with a heading rather than the tail of a paragraph, and the two columns should be filled to roughly the same depth so the reader's eye does not fall off the page.</p>
+    <p>Finally, the folio: if the optional footer is enabled, the page number appears centred in the bottom margin, outside the content box, in the same size as the running text. If it is disabled, the page ends with the column rule and nothing else.</p>
+  </div>
+  <aside class="sidebar">
+    <h3>On this page</h3>
+    <p>Why print media matters · What to check · Punctuation is part of it · Repetition</p>
+    <p><a href="https://example.org/print">The screen stylesheet</a> · <a href="https://example.org/media">Media queries in Chromium</a></p>
+  </aside>
+</div>
+</body>
+</html>

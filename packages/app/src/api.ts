@@ -1,4 +1,4 @@
-import type { Library, OpView, Status } from "./types.js";
+import type { Library, OpView, Preview, Status } from "./types.js";
 
 declare global {
   interface Window {
@@ -46,6 +46,11 @@ export const api = {
   },
   advance: (opId: string) => request<{ op: OpView }>(`/api/ops/${opId}/advance`, jsonPost({})),
   retry: (opId: string) => request<{ op: OpView }>(`/api/ops/${opId}/retry`, jsonPost({})),
+  convert: (body: { url?: string; html?: string; path?: string; title?: string; page?: string; marginMm?: number; readerMode?: boolean; inspect?: boolean }) =>
+    request<{ preview: Preview; pdfUrl: string }>("/api/convert", jsonPost(body)),
+  sendPreview: (previewId: string, folder?: string, title?: string) =>
+    request<{ op: OpView }>("/api/send", jsonPost({ previewId, ...(folder === undefined ? {} : { folder }), ...(title === undefined ? {} : { title }) })),
+  previewPdfUrl: (previewId: string) => `${engineUrl()}/api/previews/${encodeURIComponent(previewId)}/pdf`,
   deviceSync: () => request<{ ok: boolean; newEvents: number }>("/api/device/sync", jsonPost({})),
   deviceOpen: (docId: string) => request<{ ok: boolean }>(`/api/device/open/${docId}`, jsonPost({})),
   verify: (opId: string) => request<{ op: OpView; deviceHoldsPdf: boolean | null }>("/api/verify", jsonPost({ opId })),

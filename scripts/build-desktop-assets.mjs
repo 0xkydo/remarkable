@@ -29,12 +29,13 @@ await build({
   target: "node22",
   outfile: join(outDir, "engine.mjs"),
   packages: "bundle",
-  external: ["node:*"],
+  external: ["node:*", "playwright", "playwright-core", "@remarkable/convert"],
   legalComments: "none",
   banner: {
     js: "import { createRequire as __remarkableCreateRequire } from 'node:module';\nconst require = __remarkableCreateRequire(import.meta.url);",
   },
 });
 
+execFileSync(process.execPath, [join(root, "scripts/bundle-engine-deps.mjs")], { stdio: "inherit" });
 execFileSync(join(root, "node_modules/.bin/vite"), ["build"], { cwd: join(root, "packages/app"), stdio: "inherit", env: process.env });
 process.stdout.write(`engine bundle and web bundle written\n`);

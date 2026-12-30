@@ -29,7 +29,7 @@
       "icons/icon.png"
     ],
     "resources": {
-      "../resources/engine/engine.mjs": "engine/engine.mjs"
+      "../resources/engine": "engine"
     }
   }
 }

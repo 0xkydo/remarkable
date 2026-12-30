@@ -1,17 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
-import * as pdfjs from "pdfjs-dist";
-import workerSource from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { api } from "../api.js";
+import { renderPdfPages, type RenderedPage } from "../pdf.js";
 import type { LibraryItem } from "../types.js";
 import { SyncBadge } from "./Badges.js";
-
-pdfjs.GlobalWorkerOptions.workerSrc = workerSource;
-
-interface RenderedPage {
-  index: number;
-  url: string;
-}
+import { WarningList } from "./ConversionWarnings.js";
 
 export function ReadingPane({ item, onDeviceOpen, onSimulateSync, deviceObservable }: { item: LibraryItem | null; onDeviceOpen: (docId: string) => void; onSimulateSync: () => void; deviceObservable: boolean }): JSX.Element {
   const [pages, setPages] = useState<RenderedPage[]>([]);
@@ -21,8 +14,7 @@ export function ReadingPane({ item, onDeviceOpen, onSimulateSync, deviceObservab
   const [sourceInfo, setSourceInfo] = useState<{ cached: boolean; bytes: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(700);
-  const docRef = useRef<pdfjs.PDFDocumentProxy | null>(null);
-  const pageCache = useRef(new Map<number, string>());
+  const cancel = useRef({ cancelled: false });
 
   useEffect(() => {
     const element = containerRef.current;
@@ -40,56 +32,40 @@ export function ReadingPane({ item, onDeviceOpen, onSimulateSync, deviceObservab
       setPages([]);
       setStatus("idle");
       setSourceInfo(null);
-      docRef.current = null;
-      pageCache.current.clear();
       return;
     }
-    let cancelled = false;
+    const signal = { cancelled: false };
+    cancel.current = signal;
     setStatus("loading");
     setError(null);
     setPages([]);
-    pageCache.current.clear();
-    const url = api.pdfUrl(item.id);
-    const started = performance.now();
-    fetch(url)
+    setProgress({ loaded: 0, total: 0 });
+    fetch(api.pdfUrl(item.id))
       .then(async (response) => {
         const cached = response.headers.get("x-remarkable-cached") === "1";
-        const bytes = await response.arrayBuffer();
-        if (cancelled) return;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (signal.cancelled) return;
         setSourceInfo({ cached, bytes: bytes.byteLength });
-        const pdfDoc = await pdfjs.getDocument({ data: new Uint8Array(bytes) }).promise;
-        if (cancelled) return;
-        docRef.current = pdfDoc;
-        setProgress({ loaded: 0, total: pdfDoc.numPages });
         setStatus("ready");
-        const scale = width / 612;
-        for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
-          const page = await pdfDoc.getPage(pageNumber);
-          if (cancelled) return;
-          const viewport = page.getViewport({ scale: scale * (window.devicePixelRatio || 1) });
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.floor(viewport.width);
-          canvas.height = Math.floor(viewport.height);
-          const context = canvas.getContext("2d");
-          if (context === null) continue;
-          await page.render({ canvas, canvasContext: context, viewport }).promise;
-          if (cancelled) return;
-          const rendered = canvas.toDataURL("image/jpeg", 0.86);
-          pageCache.current.set(pageNumber, rendered);
-          setPages((previous) => [...previous, { index: pageNumber, url: rendered }]);
-          setProgress({ loaded: pageNumber, total: pdfDoc.numPages });
-        }
-        void started;
+        await renderPdfPages(bytes, {
+          targetWidth: width,
+          signal,
+          onPage: (page, total) => {
+            if (signal.cancelled) return;
+            setPages((previous) => [...previous, page]);
+            setProgress({ loaded: page.index, total });
+          },
+        });
       })
       .catch((cause: unknown) => {
-        if (cancelled) return;
+        if (signal.cancelled) return;
         setStatus("error");
         setError(cause instanceof Error ? cause.message : String(cause));
       });
     return () => {
-      cancelled = true;
+      signal.cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [item?.id, item?.pdf.hash]);
 
   if (item === null) {
@@ -134,6 +110,15 @@ export function ReadingPane({ item, onDeviceOpen, onSimulateSync, deviceObservab
         </div>
       </header>
 
+      {item.conversion !== null ? (
+        <div className="conversion-strip">
+          <span className="conversion-tag">html → pdf</span>
+          <span className="conversion-detail" title={item.conversion.source}>
+            {item.conversion.converter} · {item.conversion.page} · {item.conversion.source}
+          </span>
+          <WarningList warnings={item.conversion.warnings} compact />
+        </div>
+      ) : null}
       <div className="evidence-strip">
         <span className={`evidence-level evidence-${item.sync.level}`}>{item.sync.strictDeviceProof ? "device proof" : "no device proof"}</span>
         <span className="evidence-text">{item.sync.detail}</span>

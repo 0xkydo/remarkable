@@ -40,6 +40,8 @@ export interface OpRow {
   verified_at: number | null;
   device_verified_at: number | null;
   idempotency_key: string;
+  /** full resolved conversion provenance for HTML sends, JSON */
+  conversion_json: string | null;
 }
 
 export interface ItemRow {
@@ -67,6 +69,8 @@ export interface ItemRow {
   synced_at: number | null;
   pdf_cached_at: number | null;
   origin: string;
+  /** duplication of the op's conversion provenance, so the reader can show it */
+  conversion_json: string | null;
 }
 
 export interface RootSnapshotRow {
@@ -119,6 +123,7 @@ const OP_COLUMNS: readonly (keyof OpRow)[] = [
   "verified_at",
   "device_verified_at",
   "idempotency_key",
+  "conversion_json",
 ];
 
 const ITEM_COLUMNS: readonly (keyof ItemRow)[] = [
@@ -146,6 +151,7 @@ const ITEM_COLUMNS: readonly (keyof ItemRow)[] = [
   "synced_at",
   "pdf_cached_at",
   "origin",
+  "conversion_json",
 ];
 
 export class Store {
@@ -271,6 +277,18 @@ export class Store {
         data_json TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS previews (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        pdf_hash TEXT NOT NULL,
+        page_count INTEGER,
+        title TEXT NOT NULL,
+        source TEXT NOT NULL,
+        provenance_json TEXT NOT NULL,
+        warnings_json TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS device_events (
         seq INTEGER PRIMARY KEY,
         account_id TEXT NOT NULL,
@@ -283,6 +301,14 @@ export class Store {
         raw_json TEXT
       );
     `);
+    this.addColumnIfMissing("ops", "conversion_json", "TEXT");
+    this.addColumnIfMissing("items", "conversion_json", "TEXT");
+  }
+
+  private addColumnIfMissing(table: string, column: string, type: string): void {
+    const columns = (this.db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[]).map((row) => row.name);
+    if (columns.includes(column)) return;
+    this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
 
   transaction<T>(fn: () => T): T {
@@ -506,6 +532,24 @@ export class Store {
     return this.db
       .prepare("SELECT seq, at, event, source_device_id, source_device_desc, doc_uuid, generation FROM device_events WHERE account_id = ? ORDER BY seq DESC LIMIT ?")
       .all(accountId, limit) as never;
+  }
+
+  savePreview(row: { id: string; accountId: string; createdAt: number; pdfHash: string; pageCount: number | null; title: string; source: string; provenanceJson: string; warningsJson: string }): void {
+    this.db
+      .prepare("INSERT INTO previews (id, account_id, created_at, pdf_hash, page_count, title, source, provenance_json, warnings_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(row.id, row.accountId, row.createdAt, row.pdfHash, row.pageCount, row.title, row.source, row.provenanceJson, row.warningsJson);
+  }
+
+  getPreview(id: string, accountId: string): { id: string; account_id: string; created_at: number; pdf_hash: string; page_count: number | null; title: string; source: string; provenance_json: string; warnings_json: string } | undefined {
+    return this.db.prepare("SELECT * FROM previews WHERE id = ? AND account_id = ?").get(id, accountId) as never;
+  }
+
+  listPreviews(accountId: string, limit = 10): { id: string; created_at: number; title: string; page_count: number | null; pdf_hash: string }[] {
+    return this.db.prepare("SELECT id, created_at, title, page_count, pdf_hash FROM previews WHERE account_id = ? ORDER BY created_at DESC LIMIT ?").all(accountId, limit) as never;
+  }
+
+  deletePreview(id: string): void {
+    this.db.prepare("DELETE FROM previews WHERE id = ?").run(id);
   }
 
   close(): void {

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deliberately Broken Page</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 Georgia, serif; color: #111; }
+  .sticky-nav { position: sticky; top: 0; z-index: 50; background: #111; color: #fff; padding: 10px 16px; font: 12px/1.3 Arial, sans-serif; }
+  main { padding: 16px; }
+  h1 { font-size: 26px; margin: 0 0 10px; }
+  h2 { font-size: 19px; margin: 22px 0 8px; }
+  .wide-block { width: 900px; background: #eef1f5; border: 1px solid #99a; padding: 10px; margin: 14px 0; }
+  .wide-text { white-space: nowrap; background: #f7f0e8; border: 1px dashed #c0a080; padding: 8px; margin: 14px 0; overflow: hidden; }
+  .clip { width: 320px; height: 60px; overflow: hidden; background: #f1f4f8; border: 1px solid #99a; padding: 6px; margin: 14px 0; }
+  .tall-table { font-size: 13px; }
+  .tall-table td, .tall-table th { border-bottom: 1px solid #ddd; padding: 4px 6px; }
+  .math-error { color: #b3261e; font-family: monospace; }
+  iframe { width: 100%; height: 160px; border: 1px solid #99a; }
+  .page-break { break-after: page; }
+  .lazy-holder img { width: 100%; max-width: 420px; min-height: 120px; background: #e5e8ec; display: block; }
+</style>
+</head>
+<body>
+<div class="sticky-nav">STICKY NAV · section · archive · about · subscribe</div>
+<main>
+  <h1>Deliberately Broken Page</h1>
+  <p>This fixture is not a reading experience. It exists so the converter's warnings can be checked one by one: overflow, clipped boxes, sticky chrome, missing images, an iframe, an unrendered formula, and a page that ends almost empty.</p>
+
+  <h2>1. Horizontal overflow</h2>
+  <p>The block below is 900 px wide inside a page box that is narrower than that.</p>
+  <div class="wide-block">This block is wider than the printable page. Its right edge will be cut off when printed, and the converter should say so before printing.</div>
+
+  <h2>2. Nowrap line clipped by overflow:hidden</h2>
+  <div class="wide-text">A single line of text that keeps going well past the right edge of its container because it is nowrap, and the container hides the overflow.</div>
+
+  <h2>3. Fixed-height scroll box</h2>
+  <div class="clip">This paragraph is longer than the 60 px box that contains it. The rest of the paragraph exists in the DOM but is scrolled out of view, so it cannot be printed.</div>
+
+  <h2>4. Images that never arrive</h2>
+  <p>One image points at a missing file; another is lazy and has no loader.</p>
+  <p><img src="assets/does-not-exist.png" alt="missing image" width="420" height="260"></p>
+  <p class="lazy-holder"><img data-src="assets/photo-lazy.png" alt="never loaded lazy image" loading="lazy"></p>
+
+  <h2>5. A formula that failed to typeset</h2>
+  <p>Inline: <span class="katex-error">\frac{a+b}{</span> and display <span class="katex-error">\begin{matrix}</span>.</p>
+
+  <h2>6. An iframe</h2>
+  <iframe title="small embedded document" src="article.html"></iframe>
+
+  <h2>7. A tall table</h2>
+  <table class="tall-table">
+    <thead><tr><th>Row</th><th>Value</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>0.512</td><td>baseline</td></tr><tr><td>2</td><td>0.498</td><td>baseline</td></tr>
+      <tr><td>3</td><td>0.531</td><td>baseline</td></tr><tr><td>4</td><td>0.522</td><td>baseline</td></tr>
+      <tr><td>5</td><td>0.517</td><td>baseline</td></tr><tr><td>6</td><td>0.544</td><td>variant</td></tr>
+      <tr><td>7</td><td>0.503</td><td>variant</td></tr><tr><td>8</td><td>0.489</td><td>variant</td></tr>
+      <tr><td>9</td><td>0.476</td><td>variant</td></tr><tr><td>10</td><td>0.468</td><td>variant</td></tr>
+      <tr><td>11</td><td>0.455</td><td>ablation</td></tr><tr><td>12</td><td>0.447</td><td>ablation</td></tr>
+      <tr><td>13</td><td>0.439</td><td>ablation</td></tr><tr><td>14</td><td>0.431</td><td>ablation</td></tr>
+      <tr><td>15</td><td>0.428</td><td>ablation</td></tr><tr><td>16</td><td>0.420</td><td>ablation</td></tr>
+    </tbody>
+  </table>
+
+  <p>Then the page ends with a forced break, which leaves the next page holding only a heading.</p>
+  <div class="page-break"></div>
+
+  <h2>8. Orphan heading</h2>
+  <p>This paragraph is short on purpose.</p>
+</main>
+</body>
+</html>

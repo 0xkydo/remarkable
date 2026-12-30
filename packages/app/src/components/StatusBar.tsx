@@ -24,6 +24,9 @@ export function StatusBar({ status, ops, onRetry, refreshInFlight }: { status: S
         {status?.catalog.lastError != null ? <span className="status-error">{status.catalog.lastError}</span> : null}
       </div>
       <div className="status-right">
+        {status !== null && (status.conversion.running > 0 || status.conversion.queued > 0) ? (
+          <span className="status-quiet">converting {status.conversion.running}{status.conversion.queued > 0 ? ` +${status.conversion.queued} queued` : ""}</span>
+        ) : null}
         {pending.length > 0 ? <span className="status-quiet">{pending.length} upload{pending.length === 1 ? "" : "s"} in flight</span> : null}
         {ops.filter((op) => op.state === "error").slice(0, 2).map((op) => (
           <button key={op.opId} type="button" className="status-retry" onClick={() => onRetry(op.opId)} title={op.error?.message ?? ""}>

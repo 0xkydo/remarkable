@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,8 @@ import {
   type LibraryItemView,
   type OpView,
   type SendInput,
+  isPagePreset,
+  type PagePreset,
 } from "@remarkable/engine";
 import { registerDevice } from "@remarkable/engine";
 import { flagBool, flagNumber, flagString, parseArgs, type ParsedArgs } from "./args.js";
@@ -36,7 +38,11 @@ Usage:
   remarkable list [--json] [--folder <name>] [--all] [--no-sync] [--reconcile]
   remarkable send <file.pdf|page.html|https://…> [--folder <name|id>] [--title <t>]
                    [--wait local|cloud|device] [--timeout <ms>] [--json]
-                   [--idempotency-key <k>] [--as-html]
+                   [--idempotency-key <k>] [--as-html] [--url <u>] [--html <s>]
+                   [--page rm-2|a4|letter|rm-paper-pro] [--margin-mm <n>] [--reader]
+                   [--no-inspect] [--allow-http-errors] [--wait-for-selector <css>]
+                   [--conversion-timeout <ms>] [--preview <out.pdf>] [--root]
+  remarkable convert <file.html|https://…> --out <paper.pdf> [--json] [--page …] [--margin-mm <n>] [--reader]
   remarkable open <name|id> [--json]
   remarkable sync [--json] [--force] [--verify] [--wait <ms>]
   remarkable ops [--json] [--limit <n>]
@@ -47,6 +53,10 @@ Usage:
   remarkable fixture seed [--demo | --items <n> --folders <n>] [--json]
   remarkable bench [--items <n>] [--runs <n>] [--json]
   remarkable serve [--port <n>]
+
+HTML conversion defaults to the device-native rm-2 page box; use --page a4 for wide or math-heavy papers.
+Warnings (HORIZONTAL_OVERFLOW, TEXT_LOSS, CLIPPED_CONTENT, BLANK_PAGE, IMAGE_FAILED, MATH_ERROR, IFRAME, …)
+are printed and included in JSON; NO_SELECTABLE_TEXT is a hard failure and nothing is uploaded.
 
 Global flags:
   --home <dir>       data directory (default ~/.remarkable, env REMARKABLE_HOME)
@@ -159,25 +169,90 @@ async function commandList(args: ParsedArgs): Promise<void> {
   });
 }
 
+interface ConversionFlags {
+  conversion: { page?: PagePreset; marginMm?: number; readerMode?: boolean; inspect?: boolean; allowHttpErrors?: boolean; waitForSelector?: string; timeoutMs?: number };
+  pageLabel: string;
+}
+
+function conversionFlags(args: ParsedArgs): ConversionFlags {
+  const conversion: ConversionFlags["conversion"] = {};
+  const page = flagString(args, "page");
+  if (page !== undefined) {
+    if (!isPagePreset(page)) throw new EngineError("INVALID_INPUT", `unknown page preset '${page}' (rm-2, a4, letter, rm-paper-pro)`);
+    conversion.page = page;
+  }
+  const margin = flagNumber(args, "margin-mm");
+  if (margin !== undefined) conversion.marginMm = margin;
+  if (flagBool(args, "reader")) conversion.readerMode = true;
+  if (flagBool(args, "no-inspect")) conversion.inspect = false;
+  if (flagBool(args, "allow-http-errors")) conversion.allowHttpErrors = true;
+  const selector = flagString(args, "wait-for-selector");
+  if (selector !== undefined) conversion.waitForSelector = selector;
+  const conversionTimeout = flagNumber(args, "conversion-timeout");
+  if (conversionTimeout !== undefined) conversion.timeoutMs = conversionTimeout;
+  return { conversion, pageLabel: conversion.page ?? "rm-2" };
+}
+
+function sendTarget(args: ParsedArgs, positional: string | undefined): { input: SendInput; converted: boolean } {
+  const url = flagString(args, "url");
+  const html = flagString(args, "html");
+  const target = positional;
+  if (target === undefined && url === undefined && html === undefined) throw new CliExit(EXIT_USAGE);
+  const title = flagString(args, "title");
+  const folder = flagString(args, "folder");
+  const base: SendInput = {
+    source: "cli",
+    ...(title === undefined ? {} : { title }),
+    ...(folder === undefined ? {} : { folder }),
+    ...(flagString(args, "idempotency-key") === undefined ? {} : { idempotencyKey: flagString(args, "idempotency-key")! }),
+  };
+  if (url !== undefined) return { input: { ...base, html: { kind: "url", value: url } }, converted: true };
+  if (html !== undefined) return { input: { ...base, html: { kind: "html", value: html } }, converted: true };
+  if (/^https?:\/\//.test(target!)) return { input: { ...base, html: { kind: "url", value: target! } }, converted: true };
+  if (flagBool(args, "as-html")) return { input: { ...base, html: { kind: "file", value: target! } }, converted: true };
+  if (/\.html?$/i.test(target!)) return { input: { ...base, html: { kind: "file", value: target! } }, converted: true };
+  return { input: { ...base, filePath: target! }, converted: false };
+}
+
+const warningLines = (warnings: readonly { code: string; severity: string; message: string }[]): string[] =>
+  warnings.map((warning) => `warning     ${warning.severity.toUpperCase()} ${warning.code}: ${warning.message}`);
+
+const conversionLines = (conversion: { settings: { page: { preset: string; widthMm: number; heightMm: number }; marginMm: { topMm: number }; readerMode: boolean }; warnings: { code: string; severity: string; message: string }[]; timings: Record<string, number>; source: string } | null): string[] =>
+  conversion === null
+    ? []
+    : [
+        `converted   ${conversion.source} · ${conversion.settings.page.preset} ${conversion.settings.page.widthMm}×${conversion.settings.page.heightMm}mm · ${conversion.settings.marginMm.topMm}mm margin${conversion.settings.readerMode ? " · reader mode" : ""} · ${Math.round(conversion.timings["totalMs"] ?? 0)}ms`,
+        ...warningLines(conversion.warnings),
+      ];
+
 async function commandSend(args: ParsedArgs): Promise<void> {
-  const target = args.positional[0];
-  if (target === undefined) throw new CliExit(EXIT_USAGE);
+  const { input, converted } = sendTarget(args, args.positional[0]);
   const wait = flagString(args, "wait") ?? "cloud";
   if (wait !== "local" && wait !== "cloud" && wait !== "device") throw new CliExit(EXIT_USAGE);
   const timeoutMs = flagNumber(args, "timeout") ?? 20_000;
+  const { conversion } = conversionFlags(args);
 
   await withEngine(args, async (engine) => {
     if (engine.library().counts.items === 0) await engine.refresh();
-    const input: SendInput = {
-      source: "cli",
-      ...(flagString(args, "title") === undefined ? {} : { title: flagString(args, "title")! }),
-      ...(flagString(args, "folder") === undefined ? {} : { folder: flagString(args, "folder")! }),
-      ...(flagString(args, "idempotency-key") === undefined ? {} : { idempotencyKey: flagString(args, "idempotency-key")! }),
-      ...(/^https?:\/\//.test(target) || flagBool(args, "as-html")
-        ? { html: { kind: /^https?:\/\//.test(target) ? ("url" as const) : ("file" as const), value: target } }
-        : { filePath: target }),
-    };
-    const { op, reused, converted } = await engine.send(input);
+    if (converted && Object.keys(conversion).length > 0) input.conversion = conversion;
+    if (!converted && flagString(args, "page") !== undefined) throw new EngineError("INVALID_INPUT", "--page only applies to HTML input");
+
+    const previewPath = flagString(args, "preview");
+    if (previewPath !== undefined) {
+      const preview = await engine.preview(input);
+      writeFileSync(previewPath, readFileSync(engine.previewPdf(preview.previewId).path));
+      const payload = {
+        ok: true,
+        code: "OK",
+        preview: { previewId: preview.previewId, title: preview.title, pages: preview.pageCount, bytes: preview.bytes, warnings: preview.warnings, provenance: preview.provenance },
+        outPath: previewPath,
+      };
+      if (wantsJson(args)) process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+      else process.stdout.write([`converted ${preview.title} → ${previewPath} (${preview.pageCount ?? "?"} pages)`, ...conversionLines(preview.provenance)].join("\n") + "\n");
+      return;
+    }
+
+    const { op, reused, converted: usedConverter } = await engine.send(input);
     const driven = await engine.drive(op.op_id, { until: wait, timeoutMs, pollMs: 75 });
     const view = engine.op(driven.op.op_id);
     const pending = !driven.reached && driven.timedOut;
@@ -188,7 +263,9 @@ async function commandSend(args: ParsedArgs): Promise<void> {
       op: view,
       docId: view.docId,
       reused,
-      converted,
+      converted: usedConverter,
+      conversion: view.conversion,
+      warnings: view.conversion?.warnings ?? [],
       reachedLevel: driven.reached,
     };
     if (wantsJson(args)) {
@@ -199,6 +276,7 @@ async function commandSend(args: ParsedArgs): Promise<void> {
           `${view.evidence.label} — ${view.title}`,
           `document    ${view.docId}`,
           `evidence    ${view.evidence.detail}`,
+          ...conversionLines(view.conversion),
           `strict device proof: ${view.evidence.strictDeviceProof ? "yes" : "no"}`,
           pending ? `still pending after ${timeoutMs}ms (exit ${EXIT_PENDING})` : "",
           view.error === null ? "" : `error       ${view.error.code}: ${view.error.message}`,
@@ -210,6 +288,25 @@ async function commandSend(args: ParsedArgs): Promise<void> {
     if (pending) throw new CliExit(EXIT_PENDING, payload);
     if (view.state === "error" && view.retryable === false) throw new CliExit(EXIT_ERROR, payload);
     if (view.state === "error") throw new CliExit(EXIT_PENDING, payload);
+  });
+}
+
+async function commandConvert(args: ParsedArgs): Promise<void> {
+  const target = args.positional[0];
+  const out = flagString(args, "out");
+  if (target === undefined || out === undefined) throw new CliExit(EXIT_USAGE);
+  const { conversion } = conversionFlags(args);
+  await withEngine(args, async (engine) => {
+    const source: SendInput =
+      /^https?:\/\//.test(target)
+        ? { source: "cli", html: { kind: "url", value: target } }
+        : { source: "cli", html: { kind: "file", value: target } };
+    const preview = await engine.preview({ ...source, ...(flagString(args, "title") === undefined ? {} : { title: flagString(args, "title")! }), ...(Object.keys(conversion).length === 0 ? {} : { conversion }) });
+    const pdf = engine.previewPdf(preview.previewId);
+    writeFileSync(out, readFileSync(pdf.path));
+    const payload = { ok: true, code: "OK", outPath: out, pages: preview.pageCount, bytes: preview.bytes, warnings: preview.warnings, provenance: preview.provenance };
+    if (wantsJson(args)) process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+    else process.stdout.write([`converted ${preview.title} → ${out} (${preview.pageCount ?? "?"} pages)`, ...conversionLines(preview.provenance)].join("\n") + "\n");
   });
 }
 
@@ -575,6 +672,8 @@ async function dispatch(args: ParsedArgs): Promise<void> {
       return commandList(args);
     case "send":
       return commandSend(args);
+    case "convert":
+      return commandConvert(args);
     case "open":
       return commandOpen(args);
     case "sync":

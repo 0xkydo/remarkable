@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Server-rendered Essay with Delayed Enhancements</title>
+<style>
+  body { margin: 0; font: 17px/1.6 Georgia, serif; color: #14171c; }
+  header { padding: 26px 28px 18px; border-bottom: 1px solid #dde1e7; }
+  h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; }
+  .meta { font: 12px/1.4 Arial, sans-serif; color: #6b7280; }
+  main { padding: 20px 28px 40px; max-width: 760px; }
+  nav#toc { border: 1px solid #dde1e7; background: #f7f8fa; padding: 10px 14px; margin: 0 0 20px; font: 14px/1.5 Arial, sans-serif; }
+  nav#toc h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; margin: 0 0 6px; color: #6b7280; }
+  .placeholder { color: #9aa1ab; font-style: italic; }
+  figure { margin: 18px 0; }
+  figure img { width: 100%; height: auto; display: block; border: 1px solid #dde1e7; }
+  figcaption { font: 13px/1.4 Arial, sans-serif; color: #6b7280; margin-top: 6px; }
+  .slow { color: #1f4e79; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Server-rendered Essay with Delayed Enhancements</h1>
+  <p class="meta">served over HTTP · JS appends content after load · <span id="status" class="placeholder">enhancing…</span></p>
+</header>
+<main>
+  <nav id="toc"><h2>Contents</h2><p class="placeholder">building contents…</p></nav>
+  <p>The server sends a complete article. A small script then adds a table of contents, a reading-time estimate, and an appendix section, each after a different delay — the way a real page loads its enhancements.</p>
+  <p>A converter that prints at <code>load</code> gets the article but misses the contents, the status line, and the appendix. A converter that waits for a quiet DOM gets all four, and still finishes quickly.</p>
+  <figure>
+    <img src="/slow-image.png" alt="Slow image served after a delay" width="800" height="500">
+    <figcaption>Fig. 1 — this file arrives after a 700 ms server-side delay.</figcaption>
+  </figure>
+  <section id="appendix"></section>
+</main>
+<script>
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  (async () => {
+    await sleep(350);
+    const toc = document.querySelector("#toc");
+    toc.innerHTML = "<h2>Contents</h2><ol><li>Delayed enhancements</li><li>Appendix</li></ol>";
+    document.querySelector("#status").textContent = "enhanced";
+    document.querySelector("#status").classList.remove("placeholder");
+    await sleep(600);
+    document.querySelector("#appendix").innerHTML =
+      "<h2>Appendix: what the delays are for</h2>" +
+      "<p class='slow'>This paragraph does not exist in the HTML source. It is appended 950 ms after the document was parsed, which is why the converter has to observe the DOM rather than trust the load event.</p>";
+  })();
+</script>
+</body>
+</html>

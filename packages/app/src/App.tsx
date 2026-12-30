@@ -6,6 +6,7 @@ import { PaperList } from "./components/PaperList.js";
 import { ReadingPane } from "./components/ReadingPane.js";
 import { Sidebar } from "./components/Sidebar.js";
 import { StatusBar } from "./components/StatusBar.js";
+import { HtmlDialog } from "./components/HtmlDialog.js";
 
 const POLL_MS = 2000;
 
@@ -20,6 +21,7 @@ export default function App(): JSX.Element {
   const [refreshing, setRefreshing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showHtmlDialog, setShowHtmlDialog] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [firstPaintMs, setFirstPaintMs] = useState<number | null>(null);
@@ -185,6 +187,9 @@ export default function App(): JSX.Element {
           >
             {refreshing ? "Syncing…" : "Refresh"}
           </button>
+          <button type="button" className="ghost-button" onClick={() => setShowHtmlDialog(true)} title="Convert an HTML page or article to PDF and send it">
+            Add HTML
+          </button>
           <button type="button" className="primary-button" onClick={() => fileInput.current?.click()} title="Add a PDF">
             Add PDF
           </button>
@@ -269,6 +274,20 @@ export default function App(): JSX.Element {
             <p>They appear in the list immediately as Local, then upload in the background.</p>
           </div>
         </div>
+      ) : null}
+
+      {showHtmlDialog ? (
+        <HtmlDialog
+          folders={folders}
+          defaultFolder={selectedFolder}
+          onClose={() => setShowHtmlDialog(false)}
+          onNotify={notify}
+          onSent={(docId) => {
+            setShowHtmlDialog(false);
+            setSelectedId(docId);
+            void loadLibrary(showHidden);
+          }}
+        />
       ) : null}
 
       {toast !== null ? <div className="toast">{toast}</div> : null}
