@@ -12,6 +12,9 @@ R sync --home "$H" --json                            # one root GET, no change
 R list --home "$H" --json --no-sync                  # folders + items, cached
 ```
 
+`sync` is what fills the cache, so it comes before any `--folder <name>`; the `list` in step 1 of the skill
+does the same thing when the cache is empty.
+
 Use this to prove an integration without credentials or a device.
 
 ## 2. Send a PDF and wait for the cloud

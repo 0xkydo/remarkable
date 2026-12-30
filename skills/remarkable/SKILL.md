@@ -66,6 +66,9 @@ means the tablet proved it holds the file.
 remarkable send paper.pdf --folder Papers --title "Chosen title" --wait cloud --json
 ```
 
+A fresh `--home` has an empty cache, and folder names are resolved from it: run `sync` (or `list` without
+`--no-sync`) once before the first send, or pass the folder id from `list`.
+
 Read `op.opId` (operation), `op.docId` (document UUID, stable across replays) and `op.folderName`. An
 existing PDF is uploaded as-is; `--wait local` just journals it, `--wait cloud` waits for
 `cloud-visible`, `--wait device` waits for `tablet-sync-observed` and can legitimately end in exit `2`.
