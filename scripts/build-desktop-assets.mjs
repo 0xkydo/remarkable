@@ -11,7 +11,7 @@
  */
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +20,9 @@ const outDir = join(root, "apps/desktop/resources/engine");
 
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
+// the generated contents are ignored, but the directory itself stays in git so
+// `cargo check` can resolve the resource mapping on a clean checkout
+writeFileSync(join(outDir, ".gitkeep"), "");
 
 await build({
   entryPoints: [join(root, "packages/cli/src/main.ts")],

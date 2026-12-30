@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { Engine } from "./engine.js";
+import { agentContract } from "./contract.js";
 import { EngineError, isRetryableError } from "./errors.js";
 import type { SendInput } from "./send.js";
 import type { ConverterOptions, PagePreset } from "./converter/types.js";
@@ -93,6 +94,11 @@ export function createEngineServer(options: ServerOptions): Promise<RunningServe
       }
       if (request.method === "GET" && path === "/api/status") {
         json(response, 200, { ok: true, status: engine.status() });
+        return;
+      }
+      if (request.method === "GET" && path === "/api/contract") {
+        // the same object `remarkable contract --json` prints; agents using HTTP need no CLI text
+        json(response, 200, { schemaVersion: agentContract().schemaVersion, ok: true, code: "OK", contract: agentContract() });
         return;
       }
       if (request.method === "GET" && path === "/api/browser") {

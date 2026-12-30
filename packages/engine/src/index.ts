@@ -9,6 +9,7 @@ export * from "./state.js";
 export * from "./seed.js";
 export * from "./util.js";
 export * from "./browser.js";
+export * from "./contract.js";
 export * from "./secrets.js";
 export * from "./converter/types.js";
 export * from "./converter/trivial-html.js";

@@ -39,7 +39,8 @@ The wrapper needs no PATH changes: it finds the CLI at `$REMARKABLE_CLI`, then `
   payloads or invents document UUIDs.
 - **A stable JSON surface.** `--json` everywhere, `schemaVersion: 1`, `{ok, code, …}` on success,
   `{ok: false, code, error: {message, retryable, details}}` on failure, and exit codes `0/1/2/3/4` where `2`
-  is pending rather than failure. `remarkable contract --json` prints the same surface from the binary.
+  is pending rather than failure. `remarkable contract --json` prints the same surface from the binary, and `GET /api/contract` serves it over the
+local API (`packages/engine/src/contract.ts` is the single definition).
 - **Honest evidence.** `cloud-visible`, `tablet-sync-observed` and `device-verified` are different claims;
   only a device-side probe sets `evidence.strictDeviceProof`.
 - **Honest warnings.** Hard failures (`NO_SELECTABLE_TEXT`, `CONVERSION_EMPTY`) create no operation; every

@@ -21,7 +21,7 @@ import {
   isPagePreset,
   type PagePreset,
 } from "@remarkable/engine";
-import { registerDevice, forgetCredentials, loadCredentials, persistCredentials, resolveSecretStore } from "@remarkable/engine";
+import { agentContract, registerDevice, forgetCredentials, loadCredentials, persistCredentials, resolveSecretStore } from "@remarkable/engine";
 import { flagBool, flagNumber, flagString, parseArgs, type ParsedArgs } from "./args.js";
 import { formatList, formatOpsTable, relativeTime } from "./format.js";
 
@@ -419,58 +419,8 @@ async function commandVerify(args: ParsedArgs): Promise<void> {
  * and what its codes mean. An agent can read it instead of parsing help text.
  */
 async function commandContract(args: ParsedArgs): Promise<void> {
-  const contract = {
-    schemaVersion: SCHEMA_VERSION,
-    cliVersion: "0.1.0",
-    executable: process.argv[1] ?? "remarkable",
-    node: process.version,
-    commands: [
-      { name: "status", json: true, purpose: "library, ops, browser and conversion summary" },
-      { name: "list", flags: ["--folder <name|id>", "--all", "--no-sync", "--reconcile"], json: true, purpose: "items and folders as JSON" },
-      { name: "send", flags: ["--folder <name|id>", "--title <t>", "--wait local|cloud|device", "--timeout <ms>", "--preview <out.pdf>", "--page <preset>", "--margin-mm <n>", "--reader"], json: true, purpose: "PDF, local HTML or URL to the library" },
-      { name: "convert", flags: ["--out <pdf>", "--page <preset>"], json: true, purpose: "HTML to PDF without sending" },
-      { name: "ops", json: true, purpose: "recent operations" },
-      { name: "verify", json: true, purpose: "re-read the cloud and report the strongest evidence" },
-      { name: "auth", subcommands: ["status", "login", "forget"], json: true, purpose: "credential state without values" },
-      { name: "browser", subcommands: ["status", "install"], json: true, purpose: "the chromium-headless-shell download" },
-      { name: "fixture", subcommands: ["seed"], json: true, purpose: "deterministic demo cloud, no account needed" },
-      { name: "serve", json: true, purpose: "loopback HTTP API for the app" },
-    ],
-    envelope: { success: { ok: true, code: "OK", schemaVersion: SCHEMA_VERSION }, failure: { ok: false, code: "<EngineErrorCode>", error: { message: "string", retryable: "boolean", details: "object" } } },
-    exitCodes: { "0": "success", "1": "failure", "2": "pending: the wait target was not reached (not an error)", "3": "usage error", "4": "authentication required" },
-    errorCodes: [
-      "INVALID_INPUT",
-      "NOT_FOUND",
-      "FOLDER_NOT_FOUND",
-      "AUTH_REQUIRED",
-      "TRANSPORT_ERROR",
-      "BLOB_MISSING",
-      "BLOB_HASH_MISMATCH",
-      "ROOT_UNREADABLE",
-      "UNSUPPORTED_SCHEMA",
-      "ROOT_COMMIT_EXHAUSTED",
-      "ROOT_READBACK_MISSING",
-      "CONVERTER_FAILED",
-      "BROWSER_MISSING",
-      "BROWSER_INSTALL_FAILED",
-      "BROWSER_INSTALL_UNAVAILABLE",
-      "SECRETS_UNAVAILABLE",
-      "PENDING",
-      "STORE_ERROR",
-    ],
-    levels: ["local", "uploading", "uploaded", "publishing", "published", "cloud-visible", "waiting-for-device", "tablet-sync-observed", "device-verified"],
-    waitTargets: { local: "local", cloud: "cloud-visible", device: "tablet-sync-observed (never device-verified)" },
-    pagePresets: ["rm-2", "a4", "letter", "rm-paper-pro"],
-    defaultPagePreset: "rm-2",
-    warnings: {
-      hardFailures: ["NO_SELECTABLE_TEXT", "CONVERSION_EMPTY"],
-      text: ["TEXT_LOSS", "CLIPPED_CONTENT", "LOW_TEXT", "FONT_FAILED", "FONT_PENDING", "MATH_ERROR", "MATH_COLLAPSED"],
-      layout: ["HORIZONTAL_OVERFLOW", "STICKY_HEADER", "BLANK_PAGE", "SPARSE_PAGE", "TALL_BLOCK", "IMAGE_FAILED"],
-      minor: ["IFRAME", "OUTLINE_MISSING", "SETTLE_TIMEOUT", "FUNCTION_TIMEOUT", "SELECTOR_MISSING", "INSPECT_UNAVAILABLE", "METADATA_FAILED", "REQUEST_BLOCKED"],
-    },
-    identity: { operation: "op_<uuid> (op.opId)", document: "uuid (op.docId, never regenerated on replay)", item: "library item id (uuid)" },
-    evidence: { strictDeviceProof: "only a device-side probe sets this; tablet-sync-observed and cloud-visible never do" },
-  };
+  // one definition, also served as GET /api/contract; an agent reads either
+  const contract = { ...agentContract(), executable: process.argv[1] ?? "remarkable", node: process.version };
   emit(args, { ok: true, code: "OK", contract }, JSON.stringify(contract, null, 2));
 }
 

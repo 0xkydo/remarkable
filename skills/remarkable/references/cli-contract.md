@@ -93,7 +93,8 @@ cloud with the warnings attached to `op.conversion.warnings`.
 
 ## Local API
 
-`remarkable serve` prints `{url}` and fronts the same engine on loopback: `/api/library`, `/api/ops`,
+`remarkable serve` prints `{url}` and fronts the same engine on loopback: `/api/contract` (the same object
+`remarkable contract --json` prints), `/api/library`, `/api/ops`,
 `/api/send`, `/api/convert`, `/api/browser`, `/api/previews/:id/pdf`, `/api/status`, `/api/health`. The app
 uses it; an agent should prefer the CLI, which is the same code path with a stable envelope.
 
