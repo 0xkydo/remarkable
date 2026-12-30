@@ -15,12 +15,22 @@ permissively licensed references (read, not vendored):
   Root conflict classification (409/412), notification frame attributes,
   retry policy shape.
 
-Third-party runtime dependencies and their licenses are listed in
+Third-party runtime dependencies and their licenses are listed here, in
 docs/security.md and in each package's manifest. Notably:
 
 - pdfjs-dist (Apache-2.0) — local PDF rendering in the app.
 - react / react-dom (MIT), vite (MIT), @tanstack/react-virtual (MIT).
 - Tauri 2 (MIT/Apache-2.0) — macOS shell.
+- Playwright and playwright-core (Apache-2.0), pdf-lib (MIT), pdfjs-dist
+  (Apache-2.0) — HTML → PDF conversion, shipped as JS packages under
+  `Resources/engine/node_modules`; each package keeps its own LICENSE file.
+- Node.js 26.15.1 (MIT, plus its bundled third-party notices) — the runtime the
+  macOS app spawns. The full licence text ships at
+  `Resources/engine/licenses/NODE-LICENSE.txt`; see also
+  `Resources/engine/licenses/THIRD-PARTY.md`.
+- Chromium (BSD-style licences) is not bundled: the app downloads
+  `chromium-headless-shell` into its own data directory on first HTML use, and the
+  browser's licence files travel with that download.
 
 "reMarkable" is a trademark of reMarkable AS. This project is not affiliated
 with or endorsed by reMarkable AS. Cloud access uses the account holder's own

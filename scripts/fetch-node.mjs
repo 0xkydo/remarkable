@@ -11,7 +11,7 @@
  * deliberate later step (universal binary, or a per-architecture build matrix).
  */
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -39,15 +39,43 @@ async function download(target) {
   await pipeline(response.body, createWriteStream(target));
 }
 
-/** Extracts only `bin/node` from the tarball, never the npm tree. */
+/**
+ * Extracts only `bin/node` and `LICENSE` from the tarball, never the npm tree.
+ * The licence must travel with the runtime we ship: it is a bundled dependency of
+ * the app, so its notice belongs beside it in the bundle.
+ */
 function extractNode(archive, target) {
   const staging = join(cacheDir, "extract");
   mkdirSync(staging, { recursive: true });
-  execFileSync("tar", ["-xzf", archive, "-C", staging, `node-v${NODE_VERSION}-${NODE_TARGET}/bin/node`], { stdio: "inherit" });
-  const extracted = join(staging, `node-v${NODE_VERSION}-${NODE_TARGET}`, "bin", "node");
+  execFileSync(
+    "tar",
+    ["-xzf", archive, "-C", staging, `node-v${NODE_VERSION}-${NODE_TARGET}/bin/node`, `node-v${NODE_VERSION}-${NODE_TARGET}/LICENSE`],
+    { stdio: "inherit" },
+  );
+  const extracted = join(staging, `node-v${NODE_VERSION}-${NODE_TARGET}`);
   mkdirSync(dirname(target), { recursive: true });
-  copyFileSync(extracted, target);
+  copyFileSync(join(extracted, "bin", "node"), target);
   chmodSync(target, 0o755);
+  const licenses = join(dirname(target), "licenses");
+  mkdirSync(licenses, { recursive: true });
+  copyFileSync(join(extracted, "LICENSE"), join(licenses, "NODE-LICENSE.txt"));
+  const notice = [
+    `Node.js ${NODE_VERSION} (${NODE_TARGET})`,
+    "",
+    `Bundled at Resources/engine/node so the app needs no Node install.`,
+    `Source: ${url}`,
+    `SHA-256 of the distribution tarball: ${NODE_SHA256}`,
+    "Licence: Resources/engine/licenses/NODE-LICENSE.txt (MIT and the bundled",
+    "third-party notices contained in that file).",
+    "",
+    "HTML conversion additionally ships playwright (Apache-2.0), playwright-core",
+    "(Apache-2.0), pdf-lib (MIT) and pdfjs-dist (Apache-2.0) as JS packages under",
+    "Resources/engine/node_modules; each package folder keeps its own LICENSE file.",
+    "Chromium is not bundled: the app downloads chromium-headless-shell on first use,",
+    "and its licences travel with that download.",
+    "",
+  ].join("\n");
+  writeFileSync(join(licenses, "THIRD-PARTY.md"), notice);
 }
 
 async function main() {
@@ -62,11 +90,15 @@ async function main() {
     throw new Error(`node tarball checksum mismatch\n  expected ${NODE_SHA256}\n  actual   ${actual}\n  remove ${tarball} and retry`);
   }
   const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, "utf8")) : {};
-  const fresh = existsSync(destination) && statSync(destination).size > 0 && stamp.installed === NODE_SHA256;
+  const fresh =
+    existsSync(destination) &&
+    statSync(destination).size > 0 &&
+    existsSync(join(dirname(destination), "licenses", "NODE-LICENSE.txt")) &&
+    stamp.installed === NODE_SHA256;
   if (!fresh) {
     extractNode(tarball, destination);
     mkdirSync(cacheDir, { recursive: true });
-    (await import("node:fs")).writeFileSync(stampPath, JSON.stringify({ installed: NODE_SHA256, version: NODE_VERSION }, null, 2));
+    writeFileSync(stampPath, JSON.stringify({ installed: NODE_SHA256, version: NODE_VERSION }, null, 2));
   }
   const version = execFileSync(destination, ["--version"], { encoding: "utf8" }).trim();
   process.stdout.write(`bundled node ${version} → ${destination}\n`);

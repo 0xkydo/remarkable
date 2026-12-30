@@ -75,6 +75,8 @@ and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](docs/benchm
 - **CLI:** `status`, `list`, `send`, `convert`, `open`, `sync`, `ops`, `verify`, `auth`, `browser`, `device`,
   `fixture`, `bench`, `serve` with stable JSON envelopes and distinct exit codes (pending is not success).
 - **macOS shell:** Tauri 2 + system WebView, spawns the engine on a free loopback port, no daemon.
+- **Agents:** a versioned skill in `skills/remarkable/` teaches Capy, Codex and Antigravity the same safe
+  flow over `--json`; `remarkable contract --json` publishes the exact surface. See [docs/agents.md](docs/agents.md).
 
 ## What is *not* proven yet
 
@@ -101,8 +103,10 @@ and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](docs/benchm
 | `packages/cli` | `remarkable` CLI, JSON envelopes, switchable exit codes, benchmark |
 | `packages/app` | React + Vite UI (works in a browser and inside the Tauri WebView) |
 | `apps/desktop` | Tauri 2 shell and the single-file engine bundle it spawns |
-| `docs/` | architecture, protocol notes, security, setup, benchmark |
+| `skills/remarkable` | portable agent skill (Capy, Codex, Antigravity) over the CLI's JSON contract |
+| `docs/` | architecture, protocol notes, security, setup, benchmark, [agents](docs/agents.md) |
 | `scripts/` | demo, smoke, benchmark, screenshot, desktop assets, icon |
 
-MIT licensed. Protocol knowledge was cross-checked against MIT-licensed clients; no AGPL code is
+macOS arm64 is the only packaged platform today (the CLI is JavaScript and runs anywhere Node ≥ 22.5 does);
+universal and notarized releases are future work. MIT licensed. Protocol knowledge was cross-checked against MIT-licensed clients; no AGPL code is
 vendored. See [NOTICE](NOTICE) and [docs/security.md](docs/security.md).

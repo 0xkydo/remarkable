@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs the CLI from a clean checkout (after `pnpm build`): no PATH install needed.
+# For a real PATH install use `pnpm --filter @remarkable/cli link --global`.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+entry="$root/packages/cli/dist/main.js"
+if [ ! -f "$entry" ]; then
+  printf 'remarkable: build the CLI first (pnpm build) — %s is missing\n' "$entry" >&2
+  exit 1
+fi
+node_bin=${REMARKABLE_NODE:-node}
+exec "$node_bin" "$entry" "$@"

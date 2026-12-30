@@ -1,0 +1,38 @@
+#!/bin/sh
+# Finds the remarkable CLI and runs it, so the skill works from a checkout, from a
+# PATH install, or from a copied skill folder. No absolute paths are baked in.
+#
+#   1. $REMARKABLE_CLI                       (explicit path to a CLI entry, e.g. dist/main.js)
+#   2. `remarkable` on PATH                  (pnpm --filter @remarkable/cli link --global)
+#   3. the checkout this skill lives in      (<repo>/packages/cli/dist/main.js)
+#   4. $REMARKABLE_REPO/packages/cli/dist/main.js
+set -eu
+self=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
+here=$(cd "$(dirname "$self")" && pwd)
+
+say_missing() {
+  printf 'remarkable: no CLI found.\n' >&2
+  printf '  tried: $REMARKABLE_CLI, PATH, %s, $REMARKABLE_REPO\n' "$here/../../../packages/cli/dist/main.js" >&2
+  printf '  fix:   cd <repo> && pnpm install && pnpm build\n' >&2
+  printf '  or:    export REMARKABLE_CLI=/path/to/packages/cli/dist/main.js\n' >&2
+  exit 1
+}
+
+node_bin=${REMARKABLE_NODE:-node}
+
+if [ -n "${REMARKABLE_CLI:-}" ] && [ -f "$REMARKABLE_CLI" ]; then
+  exec "$node_bin" "$REMARKABLE_CLI" "$@"
+fi
+
+if command -v remarkable >/dev/null 2>&1; then
+  # a PATH install may be the package bin (sets its own entry marker) or a shim
+  exec remarkable "$@"
+fi
+
+for candidate in "$here/../../../packages/cli/dist/main.js" "${REMARKABLE_REPO:-}/packages/cli/dist/main.js"; do
+  if [ -f "$candidate" ]; then
+    REMARKABLE_CLI_ENTRY=1 exec "$node_bin" "$candidate" "$@"
+  fi
+done
+
+say_missing

@@ -6,7 +6,10 @@
 pnpm install
 pnpm build            # protocol → engine → cli (tsc)
 pnpm typecheck        # all packages, no emit
-pnpm test             # protocol + engine + cli (vitest)
+pnpm test             # protocol + engine + cli (vitest); fast, browser-free
+pnpm --filter @remarkable/cli test:integration   # documented skill flow, real Chromium
+bash scripts/smoke.sh  # CLI JSON surface with exit-code assertions
+bash scripts/smoke-html.sh # HTML conversion + warnings + hard failure
 bash scripts/demo.sh  # fixture library + engine + app dev server
 bash scripts/smoke.sh # CLI JSON surface with exit-code assertions
 bash scripts/bench.sh # launch-to-usable-list benchmark

@@ -1,0 +1,15 @@
+# Normalise text for a repository that is read on macOS and Linux CI alike.
+* text=auto eol=lf
+
+# binaries that must never be line-ending converted
+*.png binary
+*.jpg binary
+*.pdf binary
+*.db binary
+*.woff binary
+*.woff2 binary
+*.app binary
+
+# generated or vendored trees: keep diffs readable
+pnpm-lock.yaml linguist-generated=true -diff
+packages/convert/fixtures/assets/*.png binary

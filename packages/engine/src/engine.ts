@@ -54,7 +54,10 @@ export interface OpView {
   opId: string;
   docId: string;
   title: string;
+  /** folder id the document was written into */
   folder: string;
+  /** the same folder's name, so an agent need not join with /api/library */
+  folderName: string | null;
   state: OpRow["state"];
   level: SyncLevel;
   evidence: SyncEvidence;
@@ -268,6 +271,7 @@ export class Engine {
       docId: op.doc_uuid,
       title: op.title,
       folder: op.parent,
+      folderName: this.#folderName(op.parent),
       state: op.state,
       level: levelFromOpState(op.state),
       evidence: evidenceFromOp(op),
@@ -281,6 +285,12 @@ export class Engine {
       error: op.state === "error" ? { code: op.last_error_code, message: op.last_error } : null,
       conversion: parseConversion(op.conversion_json),
     };
+  }
+
+  #folderName(folderId: string): string | null {
+    if (folderId === "") return null;
+    const folder = this.catalog.listLibrary({ includeHidden: true }).folders.find((candidate) => candidate.id === folderId);
+    return folder === undefined ? null : folder.name;
   }
 
   ops(): OpView[] {

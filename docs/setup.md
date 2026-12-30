@@ -31,6 +31,8 @@ Slow suites are opt-in:
 pnpm --filter @remarkable/engine test:integration   # real Chromium, fake cloud over HTTP, ~7 s
 pnpm --filter @remarkable/convert test              # converter unit tests, ~1 s
 pnpm --filter @remarkable/convert test:corpus       # 19 fixture conversions + PDFium raster check, ~40 s
+pnpm --filter @remarkable/cli test                  # skill contract: documented commands, JSON, exit codes
+pnpm --filter @remarkable/cli test:integration      # the documented HTML flow with real Chromium
 ```
 
 The corpus suite uses Python only to rasterize finished PDFs (`packages/convert/tools/verify_renders.py`,
@@ -68,9 +70,15 @@ never needs a dev server.
 
 `scripts/fetch-node.mjs` downloads the pinned Node runtime (version and SHA-256 in the script, cached outside
 the repo, verified on every reuse) and puts it at `resources/engine/node`, which `build-desktop-assets.mjs`
-calls, so `pnpm --filter @remarkable/desktop build` is reproducible from a clean checkout. Only macOS arm64 is
-produced today: other architectures need their own tarball pin (and a universal binary is a later step).
-Packaging a Node runtime means shipping its licence with the bundle.
+calls, so `pnpm --filter @remarkable/desktop build` is reproducible from a clean checkout. The runtime's
+licence ships beside it at `Resources/engine/licenses/NODE-LICENSE.txt`, with `THIRD-PARTY.md` naming the JS
+packages that conversion ships and pointing at their own LICENSE files.
+
+**Platform support is explicit:** the packaged app is macOS arm64 only today. Intel Macs, Linux and Windows
+need their own Node tarball pin (and a per-architecture build matrix); a universal binary, codesigning and
+notarization are future work. The **CLI is plain JavaScript** and runs on any platform with Node ≥ 22.5 —
+`node packages/cli/dist/main.js`, `./bin/remarkable`, or a PATH install
+(`pnpm --filter @remarkable/cli link --global`).
 
 ### Sidecar packaging options (decision pending)
 

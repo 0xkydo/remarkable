@@ -76,6 +76,13 @@ This slice never mutates a real account. When it does, the guardrails are alread
 - Broadcasts are requested (`broadcast: true`), which wakes other clients; nothing else in the account is
   changed.
 
+## Distribution
+
+The macOS app bundles a Node runtime (MIT, full text at `Resources/engine/licenses/NODE-LICENSE.txt`) and the
+JS packages conversion needs, each with its own LICENSE file. Chromium is downloaded by the app on first HTML
+use; its licences come with that download. The packaged app is macOS arm64 only; the CLI is JavaScript and
+platform-neutral. Codesigning and notarization are not done yet, so a downloaded bundle is unsigned.
+
 ## Third-party licences
 
 Runtime: React, React DOM, Vite, `@tanstack/react-virtual`, `pdfjs-dist` (Apache-2.0), Tauri 2

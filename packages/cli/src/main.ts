@@ -30,6 +30,8 @@ const EXIT_ERROR = 1;
 const EXIT_PENDING = 2;
 const EXIT_USAGE = 3;
 const EXIT_AUTH = 4;
+/** Bumped only for a breaking change to the JSON envelope; additive fields do not bump it. */
+const SCHEMA_VERSION = 1;
 
 const HELP = `remarkable — fast local reMarkable paper reader and sender
 
@@ -47,6 +49,7 @@ Usage:
   remarkable sync [--json] [--force] [--verify] [--wait <ms>]
   remarkable ops [--json] [--limit <n>]
   remarkable verify <opId> [--json]
+  remarkable contract [--json]                 (the automation surface: commands, codes, exit codes)
   remarkable browser status [--json]
   remarkable browser install [--json] [--timeout <ms>]
   remarkable auth status [--json]
@@ -94,7 +97,7 @@ function engineOptions(args: ParsedArgs, overrides: Partial<EngineOptions> = {})
 
 function emit(args: ParsedArgs, payload: Record<string, unknown>, human: string): void {
   if (wantsJson(args)) {
-    process.stdout.write(JSON.stringify({ ...payload }, null, 2) + "\n");
+    process.stdout.write(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...payload }, null, 2) + "\n");
   } else {
     process.stdout.write(human + "\n");
   }
@@ -168,10 +171,18 @@ async function commandList(args: ParsedArgs): Promise<void> {
     const listMs = performance.now() - listStarted;
     const folder = flagString(args, "folder");
     let items = library.items;
+    let folderFilter: { id: string; name: string; count: number } | null = null;
     if (folder !== undefined) {
-      const target = library.folders.find((candidate) => candidate.name.toLowerCase() === folder.toLowerCase());
-      if (target === undefined) throw new EngineError("FOLDER_NOT_FOUND", `no folder named '${folder}'`, { details: { folders: library.folders.map((f) => f.name) } });
+      const target =
+        library.folders.find((candidate) => candidate.id === folder) ??
+        library.folders.find((candidate) => candidate.name.toLowerCase() === folder.toLowerCase());
+      if (target === undefined) {
+        throw new EngineError("FOLDER_NOT_FOUND", `no folder named '${folder}'`, {
+          details: { folders: library.folders.map((f) => f.name), folderIds: library.folders.map((f) => f.id) },
+        });
+      }
       items = items.filter((item) => item.parent === target.id);
+      folderFilter = { id: target.id, name: target.name, count: items.length };
     }
     emit(
       args,
@@ -179,6 +190,7 @@ async function commandList(args: ParsedArgs): Promise<void> {
         ok: true,
         code: "OK",
         refreshed,
+        folder: folderFilter,
         timings: { listMs: Number(listMs.toFixed(2)), processMs: Number(performance.now().toFixed(2)), engineStartMs: engine.startedAt },
         library: { ...library, items },
         counts: { ...library.counts, shown: items.length },
@@ -269,7 +281,7 @@ async function commandSend(args: ParsedArgs): Promise<void> {
         preview: { previewId: preview.previewId, title: preview.title, pages: preview.pageCount, bytes: preview.bytes, warnings: preview.warnings, provenance: preview.provenance },
         outPath: previewPath,
       };
-      if (wantsJson(args)) process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+      if (wantsJson(args)) process.stdout.write(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...payload }, null, 2) + "\n");
       else process.stdout.write([`converted ${preview.title} → ${previewPath} (${preview.pageCount ?? "?"} pages)`, ...conversionLines(preview.provenance)].join("\n") + "\n");
       return;
     }
@@ -291,7 +303,7 @@ async function commandSend(args: ParsedArgs): Promise<void> {
       reachedLevel: driven.reached,
     };
     if (wantsJson(args)) {
-      process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+      process.stdout.write(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...payload }, null, 2) + "\n");
     } else {
       process.stdout.write(
         [
@@ -327,7 +339,7 @@ async function commandConvert(args: ParsedArgs): Promise<void> {
     const pdf = engine.previewPdf(preview.previewId);
     writeFileSync(out, readFileSync(pdf.path));
     const payload = { ok: true, code: "OK", outPath: out, pages: preview.pageCount, bytes: preview.bytes, warnings: preview.warnings, provenance: preview.provenance };
-    if (wantsJson(args)) process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+    if (wantsJson(args)) process.stdout.write(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...payload }, null, 2) + "\n");
     else process.stdout.write([`converted ${preview.title} → ${out} (${preview.pageCount ?? "?"} pages)`, ...conversionLines(preview.provenance)].join("\n") + "\n");
   });
 }
@@ -400,6 +412,66 @@ async function commandVerify(args: ParsedArgs): Promise<void> {
       ].join("\n"),
     );
   });
+}
+
+/**
+ * The machine-readable half of the skill: what this build offers, what it emits
+ * and what its codes mean. An agent can read it instead of parsing help text.
+ */
+async function commandContract(args: ParsedArgs): Promise<void> {
+  const contract = {
+    schemaVersion: SCHEMA_VERSION,
+    cliVersion: "0.1.0",
+    executable: process.argv[1] ?? "remarkable",
+    node: process.version,
+    commands: [
+      { name: "status", json: true, purpose: "library, ops, browser and conversion summary" },
+      { name: "list", flags: ["--folder <name|id>", "--all", "--no-sync", "--reconcile"], json: true, purpose: "items and folders as JSON" },
+      { name: "send", flags: ["--folder <name|id>", "--title <t>", "--wait local|cloud|device", "--timeout <ms>", "--preview <out.pdf>", "--page <preset>", "--margin-mm <n>", "--reader"], json: true, purpose: "PDF, local HTML or URL to the library" },
+      { name: "convert", flags: ["--out <pdf>", "--page <preset>"], json: true, purpose: "HTML to PDF without sending" },
+      { name: "ops", json: true, purpose: "recent operations" },
+      { name: "verify", json: true, purpose: "re-read the cloud and report the strongest evidence" },
+      { name: "auth", subcommands: ["status", "login", "forget"], json: true, purpose: "credential state without values" },
+      { name: "browser", subcommands: ["status", "install"], json: true, purpose: "the chromium-headless-shell download" },
+      { name: "fixture", subcommands: ["seed"], json: true, purpose: "deterministic demo cloud, no account needed" },
+      { name: "serve", json: true, purpose: "loopback HTTP API for the app" },
+    ],
+    envelope: { success: { ok: true, code: "OK", schemaVersion: SCHEMA_VERSION }, failure: { ok: false, code: "<EngineErrorCode>", error: { message: "string", retryable: "boolean", details: "object" } } },
+    exitCodes: { "0": "success", "1": "failure", "2": "pending: the wait target was not reached (not an error)", "3": "usage error", "4": "authentication required" },
+    errorCodes: [
+      "INVALID_INPUT",
+      "NOT_FOUND",
+      "FOLDER_NOT_FOUND",
+      "AUTH_REQUIRED",
+      "TRANSPORT_ERROR",
+      "BLOB_MISSING",
+      "BLOB_HASH_MISMATCH",
+      "ROOT_UNREADABLE",
+      "UNSUPPORTED_SCHEMA",
+      "ROOT_COMMIT_EXHAUSTED",
+      "ROOT_READBACK_MISSING",
+      "CONVERTER_FAILED",
+      "BROWSER_MISSING",
+      "BROWSER_INSTALL_FAILED",
+      "BROWSER_INSTALL_UNAVAILABLE",
+      "SECRETS_UNAVAILABLE",
+      "PENDING",
+      "STORE_ERROR",
+    ],
+    levels: ["local", "uploading", "uploaded", "publishing", "published", "cloud-visible", "waiting-for-device", "tablet-sync-observed", "device-verified"],
+    waitTargets: { local: "local", cloud: "cloud-visible", device: "tablet-sync-observed (never device-verified)" },
+    pagePresets: ["rm-2", "a4", "letter", "rm-paper-pro"],
+    defaultPagePreset: "rm-2",
+    warnings: {
+      hardFailures: ["NO_SELECTABLE_TEXT", "CONVERSION_EMPTY"],
+      text: ["TEXT_LOSS", "CLIPPED_CONTENT", "LOW_TEXT", "FONT_FAILED", "FONT_PENDING", "MATH_ERROR", "MATH_COLLAPSED"],
+      layout: ["HORIZONTAL_OVERFLOW", "STICKY_HEADER", "BLANK_PAGE", "SPARSE_PAGE", "TALL_BLOCK", "IMAGE_FAILED"],
+      minor: ["IFRAME", "OUTLINE_MISSING", "SETTLE_TIMEOUT", "FUNCTION_TIMEOUT", "SELECTOR_MISSING", "INSPECT_UNAVAILABLE", "METADATA_FAILED", "REQUEST_BLOCKED"],
+    },
+    identity: { operation: "op_<uuid> (op.opId)", document: "uuid (op.docId, never regenerated on replay)", item: "library item id (uuid)" },
+    evidence: { strictDeviceProof: "only a device-side probe sets this; tablet-sync-observed and cloud-visible never do" },
+  };
+  emit(args, { ok: true, code: "OK", contract }, JSON.stringify(contract, null, 2));
 }
 
 async function commandBrowser(args: ParsedArgs): Promise<void> {
@@ -725,7 +797,7 @@ async function commandBench(args: ParsedArgs): Promise<void> {
       },
     };
     if (wantsJson(args)) {
-      process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+      process.stdout.write(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ...payload }, null, 2) + "\n");
     } else {
       const line = (name: string, stats: ReturnType<typeof summarise>): string => `${name.padEnd(22)} n=${String(stats.count).padEnd(3)} p50 ${stats.p50.toFixed(1)}ms  p95 ${stats.p95.toFixed(1)}ms  min ${stats.min.toFixed(1)}ms`;
       process.stdout.write(
@@ -752,7 +824,7 @@ async function commandServe(args: ParsedArgs): Promise<void> {
   await engine.initialise();
   const { createEngineServer } = await import("@remarkable/engine/server");
   const running = await createEngineServer({ port, engine });
-  const banner = { ok: true, code: "OK", url: running.url, mode: engine.config.mode, home: engine.config.home };
+  const banner = { schemaVersion: SCHEMA_VERSION, ok: true, code: "OK", url: running.url, mode: engine.config.mode, home: engine.config.home };
   process.stdout.write(JSON.stringify(banner) + "\n");
   const shutdown = async (): Promise<void> => {
     await running.close();
@@ -797,6 +869,8 @@ async function dispatch(args: ParsedArgs): Promise<void> {
       return commandOps(args);
     case "verify":
       return commandVerify(args);
+    case "contract":
+      return commandContract(args);
     case "browser":
       return commandBrowser(args);
     case "auth":
@@ -838,7 +912,7 @@ async function main(): Promise<void> {
     if (error instanceof EngineError) {
       const exitCode = error.code === "PENDING" ? EXIT_PENDING : error.code === "AUTH_REQUIRED" ? EXIT_AUTH : error.code === "INVALID_INPUT" ? EXIT_USAGE : EXIT_ERROR;
       if (wantsJson(args)) {
-        process.stdout.write(JSON.stringify({ ok: false, code: error.code, error: { message: error.message, retryable: isRetryableError(error), details: error.details } }, null, 2) + "\n");
+        process.stdout.write(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ok: false, code: error.code, error: { message: error.message, retryable: isRetryableError(error), details: error.details } }, null, 2) + "\n");
       } else {
         process.stderr.write(`${error.code}: ${error.message}\n`);
       }
@@ -846,13 +920,17 @@ async function main(): Promise<void> {
       return;
     }
     const message = error instanceof Error ? error.message : String(error);
-    if (wantsJson(args)) process.stdout.write(JSON.stringify({ ok: false, code: "ERROR", error: { message } }, null, 2) + "\n");
+    if (wantsJson(args)) process.stdout.write(JSON.stringify({ schemaVersion: SCHEMA_VERSION, ok: false, code: "ERROR", error: { message } }, null, 2) + "\n");
     else process.stderr.write(`error: ${message}\n`);
     process.exitCode = EXIT_ERROR;
   }
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) void main();
+// run when invoked directly (dist/main.js) or through the package bin, which
+// sets REMARKABLE_CLI_ENTRY before importing this module
+if (process.env["REMARKABLE_CLI_ENTRY"] === "1" || (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1])) {
+  void main();
+}
 
 export { levelFromOpState, reachedLevel };
 export type { OpView };
