@@ -1,0 +1,16 @@
+[package]
+name = "remarkable-desktop"
+version = "0.1.0"
+description = "REMARKABLE — fast local reMarkable paper reader"
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.dev]
+incremental = true

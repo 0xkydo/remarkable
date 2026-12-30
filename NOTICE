@@ -1,0 +1,27 @@
+REMARKABLE
+==========
+
+This repository contains an independent implementation of a client for the
+reMarkable cloud sync protocol. It does not embed or link any AGPL-licensed
+code: rmapi (AGPL-3.0) was used as a behavioural reference only.
+
+Protocol knowledge and encoding details were cross-checked against these
+permissively licensed references (read, not vendored):
+
+- rmapi-js (MIT, https://github.com/erikbrinkman/rmapi-js)
+  Index schema 3/4 encoding, canonical schema-4 serialization, blob
+  upload headers, root pointer CAS semantics.
+- rmcloud-go (MIT, https://github.com/altessa-s/rmcloud-go)
+  Root conflict classification (409/412), notification frame attributes,
+  retry policy shape.
+
+Third-party runtime dependencies and their licenses are listed in
+docs/security.md and in each package's manifest. Notably:
+
+- pdfjs-dist (Apache-2.0) — local PDF rendering in the app.
+- react / react-dom (MIT), vite (MIT), @tanstack/react-virtual (MIT).
+- Tauri 2 (MIT/Apache-2.0) — macOS shell.
+
+"reMarkable" is a trademark of reMarkable AS. This project is not affiliated
+with or endorsed by reMarkable AS. Cloud access uses the account holder's own
+paired-device credentials.

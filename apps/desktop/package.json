@@ -1,0 +1,17 @@
+{
+  "name": "@remarkable/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "assets": "node ../../scripts/build-desktop-assets.mjs",
+    "build": "pnpm assets && tauri build --bundles app",
+    "debug": "pnpm assets && cargo build --manifest-path src-tauri/Cargo.toml",
+    "dev": "pnpm assets && tauri dev",
+    "typecheck": "cargo check --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

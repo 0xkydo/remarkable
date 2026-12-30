@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A local-first reading list</title>
+  </head>
+  <body>
+    <h1>A local-first reading list</h1>
+    <p>
+      Papers should be readable before the network answers. This fixture exercises the trivial HTML
+      converter and the upload pipeline it feeds.
+    </p>
+    <h2>Why local first</h2>
+    <p>
+      The catalogue on disk is the first source of truth. The cloud is reconciled behind the interface,
+      and every state shown to the reader is backed by evidence.
+    </p>
+    <p>
+      Upload progress is journalled: local bytes, accepted blobs, a committed root, and — separately —
+      whatever a device probe reports.
+    </p>
+    <ul>
+      <li>Warm reconcile: one root read.</li>
+      <li>PDFs cached by their own hash.</li>
+      <li>HTML becomes a PDF before it leaves the machine.</li>
+    </ul>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+
+allowBuilds:
+  "@tauri-apps/cli": true
+  esbuild: true
+
+onlyBuiltDependencies:
+  - esbuild
+  - "@tauri-apps/cli"
