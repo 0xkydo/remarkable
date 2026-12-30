@@ -10,4 +10,6 @@ if [ ! -f "$entry" ]; then
   exit 1
 fi
 node_bin=${REMARKABLE_NODE:-node}
-exec "$node_bin" "$entry" "$@"
+# tell the CLI it is being executed, not imported (a symlinked path like /tmp would
+# otherwise look like an import)
+REMARKABLE_CLI_ENTRY=1 exec "$node_bin" "$entry" "$@"

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -876,11 +876,26 @@ async function main(): Promise<void> {
   }
 }
 
-// run when invoked directly (dist/main.js) or through the package bin, which
-// sets REMARKABLE_CLI_ENTRY before importing this module
-if (process.env["REMARKABLE_CLI_ENTRY"] === "1" || (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1])) {
-  void main();
+/**
+ * Run main() only when this file is the entry point, never when a test imports
+ * it. Paths are compared after resolving symlinks: a checkout under /tmp (which is
+ * /private/tmp on macOS) or any symlinked path otherwise looked like a library
+ * import and the CLI exited silently.
+ */
+function invokedAsEntryPoint(): boolean {
+  if (process.env["REMARKABLE_CLI_ENTRY"] === "1") return true;
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  const self = fileURLToPath(import.meta.url);
+  if (entry === self) return true;
+  try {
+    return realpathSync(entry) === realpathSync(self);
+  } catch {
+    return false;
+  }
 }
+
+if (invokedAsEntryPoint()) void main();
 
 export { levelFromOpState, reachedLevel };
 export type { OpView };
