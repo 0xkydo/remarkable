@@ -226,6 +226,15 @@ export function createEngineServer(options: ServerOptions): Promise<RunningServe
         const timer = setInterval(() => void loop(), Math.max(5_000, engine.config.tunables.pollIntervalMs));
         timer.unref();
         timers.push(timer);
+        // A device observer (the fixture tablet today, notifications later) is cheap
+        // to poll and is what makes progress states move without a manual refresh.
+        if (engine.transport.device !== undefined) {
+          const deviceTimer = setInterval(() => {
+            void engine.pollDeviceEvidence().catch(() => undefined);
+          }, 2_000);
+          deviceTimer.unref();
+          timers.push(deviceTimer);
+        }
       }
       resolve({
         port,

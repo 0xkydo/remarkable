@@ -49,6 +49,7 @@ pnpm --filter @remarkable/desktop build  # debug/release bundle in apps/desktop/
 
 `scripts/demo.sh` does steps 1–3 in one go, `scripts/smoke.sh` runs the CLI JSON surface with exit-code
 checks, and `scripts/bench.sh` reproduces the numbers in [docs/benchmark.md](docs/benchmark.md).
+`scripts/screenshot.mjs` starts the engine and the built UI and captures real renders of the running app.
 
 ## What works
 

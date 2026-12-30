@@ -26,11 +26,11 @@ transport, and a real JSON serialisation of the list — no in-process microbenc
 
 | series | n | p50 | p95 | min |
 | --- | --- | --- | --- | --- |
-| cold launch → list (full 3,000-entry reconcile) | 7 | **325 ms** | 328 ms | 308 ms |
-| warm launch → list (cache only, no network) | 7 | **75 ms** | 77 ms | 75 ms |
-| warm launch → list after one root GET | 7 | **85 ms** | 86 ms | 84 ms |
-| cold open paper (one blob GET) | 7 | 50 ms | 51 ms | 50 ms |
-| warm open paper (cache hit) | 7 | 48 ms | 50 ms | 48 ms |
+| cold launch → list (full 3,000-entry reconcile) | 7 | **324 ms** | 327 ms | 279 ms |
+| warm launch → list (cache only, no network) | 7 | **75 ms** | 77 ms | 74 ms |
+| warm launch → list after one root GET | 7 | **84 ms** | 86 ms | 83 ms |
+| cold open paper (one blob GET) | 7 | 49 ms | 51 ms | 48 ms |
+| warm open paper (cache hit) | 7 | 48 ms | 49 ms | 47 ms |
 
 Cold reconcile costs 9,001 blob reads for 3,000 entries (root + 3,000 item indexes + 3,000 metadata +
 3,000 content) at concurrency 4; the request counter is part of the JSON output.

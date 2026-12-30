@@ -54,7 +54,7 @@ await run(process.execPath, [join(root, "packages/cli/dist/main.js"), "fixture",
 const engine = spawn(process.execPath, [join(root, "packages/cli/dist/main.js"), "serve", "--port", String(enginePort), "--home", home], {
   cwd: root,
   stdio: ["ignore", "pipe", "inherit"],
-  env: { ...process.env, REMARKABLE_FIXTURE_DEVICE_DELAY_MS: "600" },
+  env: { ...process.env, REMARKABLE_FIXTURE_DEVICE_DELAY_MS: "5000" },
 });
 
 const preview = spawn(join(root, "node_modules/.bin/vite"), ["preview", "--port", String(appPort), "--strictPort", "--host", "127.0.0.1"], {
@@ -72,6 +72,11 @@ try {
     if (message.type() === "error") process.stderr.write(`[app] ${message.text()}\n`);
   });
   page.on("pageerror", (error) => process.stderr.write(`[app error] ${error.message}\n`));
+  page.on("response", (response) => {
+    if (response.url().includes("/api/device/") || response.url().includes("/api/ops/")) {
+      process.stderr.write(`[api] ${response.status()} ${response.request().method()} ${response.url()}\n`);
+    }
+  });
   await page.addInitScript((url) => {
     window.__REMARKABLE_ENGINE__ = { url };
   }, `http://127.0.0.1:${enginePort}`);
@@ -84,10 +89,10 @@ try {
   const loadedAt = Date.now();
   await page.screenshot({ path: join(outDir, "library.png") });
 
-  const firstPaper = page.locator(".list-row", { hasText: "Reading papers at the speed" }).first();
-  await firstPaper.click();
+  const secondPaper = page.locator(".list-row", { hasText: "Honest progress" }).first();
+  await secondPaper.click();
   await page.waitForSelector(".reader-page img", { timeout: 20000 });
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(600);
   await page.screenshot({ path: join(outDir, "reading-pane.png") });
 
   const samplePdf = join(home, "renders-incoming.pdf");
@@ -104,18 +109,48 @@ try {
     }));
   `]);
   await page.setInputFiles('input[type="file"]', samplePdf);
-  await page.waitForTimeout(1200);
+  await page.waitForSelector('.list-row:has-text("renders-incoming")', { timeout: 15000 });
+  await page.locator(".list-row", { hasText: "renders-incoming" }).first().click();
+  await page.waitForTimeout(600);
   await page.screenshot({ path: join(outDir, "added-local.png") });
 
-  await page.locator(".list-row", { hasText: "renders-incoming" }).first().click();
-  await page.waitForTimeout(2200);
-  await page.screenshot({ path: join(outDir, "upload-progress.png") });
+  const badgeOf = (name) =>
+    page
+      .locator(".list-row", { hasText: name })
+      .first()
+      .locator(".badge")
+      .textContent();
+
+  await page.waitForFunction(
+    (name) => {
+      const row = [...document.querySelectorAll(".list-row")].find((candidate) => candidate.textContent?.includes(name));
+      const badge = row?.querySelector(".badge")?.textContent?.trim() ?? "";
+      return badge === "Tablet synced" || badge === "On device";
+    },
+    "renders-incoming",
+    { timeout: 25000 },
+  );
+  const deviceButtons = page.locator('.reader-actions button:has-text("Open on tablet")');
+  process.stderr.write(`button count: ${await deviceButtons.count()}, selected: ${await page.locator(".reader-head h2").textContent()}\n`);
+  await deviceButtons.first().click();
+  process.stderr.write(`clicked open-on-tablet\n`);
+  await page.waitForFunction(
+    (name) => {
+      const row = [...document.querySelectorAll(".list-row")].find((candidate) => candidate.textContent?.includes(name));
+      return row?.querySelector(".badge")?.textContent?.trim() === "On device";
+    },
+    "renders-incoming",
+    { timeout: 25000 },
+  );
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(outDir, "device-verified.png") });
+  process.stderr.write(`badge before device proof: ${await badgeOf("renders-incoming")}\n`);
 
   const report = {
     capturedAt: new Date().toISOString(),
     engineUrl: `http://127.0.0.1:${enginePort}`,
     appUrl: `http://127.0.0.1:${appPort}`,
-    screenshots: ["library.png", "reading-pane.png", "added-local.png", "upload-progress.png"],
+    screenshots: ["library.png", "reading-pane.png", "added-local.png", "device-verified.png"],
     renderMs: Date.now() - loadedAt,
     rowsVisible: await page.locator(".list-row").count(),
   };
